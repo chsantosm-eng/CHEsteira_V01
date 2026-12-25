@@ -1,0 +1,2795 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d131a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="CHEsteira" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>CHEsteira V01 — SCADA / IHM Industrial</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #070b10;
+      --panel: #0f161f;
+      --panel-alt: #0a0f16;
+      --border: #253344;
+      --border-hi: #354962;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --cyan: #00e5ff;
+      --green: #00e676;
+      --red: #ff1744;
+      --yellow: #ffd600;
+      --orange: #ff9100;
+      --blue: #2979ff;
+      --radius: 6px;
+      --font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: "JetBrains Mono", "Consolas", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+    }
+
+    .topbar {
+      background: linear-gradient(180deg, #151e29 0%, #0d131a 100%);
+      border-bottom: 1px solid var(--border-hi);
+      padding: 6px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .brand { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .brand h1 { font-size: 0.96rem; letter-spacing: 0.6px; color: var(--cyan); font-weight: 800; }
+    .brand span { font-size: 0.7rem; color: var(--muted); }
+
+    .top-status { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 0.66rem;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+    }
+
+    .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+    .badge.ok { color: var(--green); border-color: #0f4d30; background: #072014; }
+    .badge.ok .dot { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .badge.err { color: var(--red); border-color: #5a1220; background: #26070d; }
+    .badge.err .dot { background: var(--red); }
+    .badge.warn { color: var(--yellow); border-color: #5c4b00; background: #241d00; }
+    .badge.warn .dot { background: var(--yellow); }
+
+    .clock {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--text);
+      padding-left: 7px;
+      border-left: 1px solid var(--border);
+    }
+
+    .tabs {
+      display: flex;
+      gap: 3px;
+      padding: 4px 12px 0;
+      background: var(--panel-alt);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .tabs::-webkit-scrollbar { display: none; }
+
+    .tab-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      border-bottom: none;
+      color: var(--muted);
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 4px 4px 0 0;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      touch-action: manipulation;
+    }
+    .tab-btn:hover { color: var(--text); background: #141d28; }
+    .tab-btn.active {
+      color: var(--cyan);
+      background: var(--bg);
+      border-color: var(--border);
+      margin-bottom: -1px;
+      padding-bottom: 7px;
+    }
+
+    .container { width: 100%; max-width: 1240px; margin: 0 auto; padding: 8px 12px 12px; flex: 1; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .kpi-card {
+      background: linear-gradient(180deg, #131c27 0%, #0d141d 100%);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 6px 9px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .kpi-label { font-size: 0.59rem; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); font-weight: 700; }
+    .kpi-value { font-family: var(--mono); font-size: 1.02rem; font-weight: 700; color: var(--text); }
+
+    .state-pill {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 800;
+      padding: 4px 6px;
+      border-radius: 3px;
+      text-align: center;
+      background: #9e0b27;
+      border: 1px solid #ff5270;
+      color: #fff;
+      letter-spacing: 0.6px;
+    }
+    .state-pill.running { background: #007d40; border-color: #69f0ae; color: #eafff3; }
+    .state-pill.alert { background: #c46a00; border-color: #ffd180; color: #fff8e1; animation: pulse 0.9s infinite; }
+
+    .bar-track { height: 5px; background: #05080c; border: 1px solid var(--border); border-radius: 2px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; background: var(--cyan); transition: width 0.2s ease; }
+    .bar-fill.yellow { background: var(--yellow); }
+
+    .synoptic-card {
+      background: linear-gradient(180deg, #121a24 0%, #0b1118 100%);
+      border: 1px solid var(--border-hi);
+      border-radius: var(--radius);
+      padding: 8px;
+      margin-bottom: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+
+    .synoptic-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+      padding-bottom: 5px;
+      border-bottom: 1px solid #1e2a38;
+      font-size: 0.71rem;
+      color: var(--muted);
+    }
+    .synoptic-header strong { color: #dce8f5; letter-spacing: 0.5px; }
+
+    .synoptic-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+    .dir-badge {
+      font-family: var(--mono);
+      font-size: 0.66rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 3px;
+      background: #080c12;
+      border: 1px solid #2b3c50;
+      color: #9bb0c7;
+      letter-spacing: 0.4px;
+    }
+    .dir-badge.hor { color: var(--green); border-color: #16653e; background: #062115; }
+    .dir-badge.anti { color: var(--orange); border-color: #7c4b00; background: #261700; }
+
+    .btn-reset-syn {
+      font-family: var(--mono);
+      font-size: 0.66rem;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      padding: 4px 9px;
+      border-radius: 3px;
+      border: 1px solid #8c5200;
+      background: #2b1d00;
+      color: var(--orange);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      touch-action: manipulation;
+    }
+    .btn-reset-syn:hover { filter: brightness(1.25); }
+    .btn-reset-syn:active { transform: scale(0.95); }
+
+    #svgPeca { will-change: transform; }
+    #taliscas { will-change: transform; }
+
+    svg#planta {
+      width: 100%;
+      height: auto;
+      display: block;
+      background: #0c1219;
+      border: 1px solid #243344;
+      border-radius: 4px;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .sensor-click {
+      cursor: pointer;
+      touch-action: none;
+      pointer-events: all;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .sensor-click .hit-area {
+      fill: rgba(0, 0, 0, 0.001);
+      pointer-events: all;
+    }
+    .sensor-click .sensor-box { transition: stroke 0.12s, filter 0.12s; }
+    .sensor-click:hover .sensor-box {
+      stroke: var(--cyan);
+      filter: drop-shadow(0 0 6px rgba(0, 229, 255, 0.6));
+    }
+    .sensor-click.pressing .sensor-box {
+      stroke: var(--red);
+      filter: drop-shadow(0 0 9px rgba(255, 23, 68, 0.95));
+    }
+
+    .io-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 3px; }
+    .io-item {
+      font-family: var(--mono);
+      font-size: 0.6rem;
+      font-weight: 700;
+      text-align: center;
+      padding: 2px 1px;
+      border-radius: 2px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      line-height: 1.2;
+    }
+    .io-item.on-green { background: var(--green); color: #04120a; border-color: #b9f6ca; }
+    .io-item.on-red { background: var(--red); color: #fff; border-color: #ff8a80; }
+    .io-item.on-cyan { background: var(--cyan); color: #001a1f; border-color: #84ffff; }
+
+    .ctrl-card {
+      background: linear-gradient(180deg, #121a24 0%, #0d141d 100%);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ctrl-title {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--muted);
+      font-weight: 700;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 4px;
+    }
+
+    .ctrl-body {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .ind-panel {
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      gap: 10px;
+      background: linear-gradient(180deg, #1b2430 0%, #101720 100%);
+      border: 1px solid #304156;
+      border-radius: 5px;
+      padding: 10px 8px 8px;
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.7);
+    }
+
+    .ind-unit { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+    .ind-tag {
+      font-family: var(--mono);
+      font-size: 0.62rem;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      padding: 2px 6px;
+      border-radius: 2px;
+      background: #080c12;
+      color: #dce6f2;
+      border: 1px solid #3c4f66;
+      white-space: nowrap;
+    }
+
+    .ind-bezel {
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      padding: 5px;
+      background: linear-gradient(145deg, #cfd8dc 0%, #546e7a 48%, #263238 100%);
+      box-shadow: 0 5px 10px rgba(0,0,0,0.75), inset 0 2px 2px rgba(255,255,255,0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ind-btn {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      color: #fff;
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      font-weight: 800;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      transition: transform 0.07s ease, box-shadow 0.12s ease;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+    }
+    .ind-btn small { font-size: 0.5rem; letter-spacing: 0.4px; margin-top: 2px; }
+    .ind-btn:active { transform: scale(0.92); }
+
+    .ind-btn-stop {
+      background: radial-gradient(circle at 32% 28%, #ff616f 0%, #d50000 55%, #7a0000 100%);
+      box-shadow: inset 0 3px 5px rgba(255,190,190,0.45), inset 0 -3px 6px rgba(40,0,0,0.8);
+    }
+    .ind-btn-stop.active-state { box-shadow: 0 0 13px rgba(255,23,68,0.85), inset 0 3px 5px rgba(255,220,220,0.6); }
+
+    .ind-btn-hor {
+      background: radial-gradient(circle at 32% 28%, #69f0ae 0%, #00c853 52%, #005b24 100%);
+      color: #03190b; text-shadow: 0 1px 0 rgba(255,255,255,0.35);
+      box-shadow: inset 0 3px 5px rgba(255,255,255,0.5), inset 0 -3px 6px rgba(0,40,15,0.75);
+    }
+    .ind-btn-hor.active-state { box-shadow: 0 0 15px rgba(0,230,118,0.9), inset 0 3px 7px rgba(255,255,255,0.75); }
+
+    .ind-btn-anti {
+      background: radial-gradient(circle at 32% 28%, #84ffff 0%, #00b8d4 52%, #005662 100%);
+      color: #001c22; text-shadow: 0 1px 0 rgba(255,255,255,0.35);
+      box-shadow: inset 0 3px 5px rgba(255,255,255,0.5), inset 0 -3px 6px rgba(0,35,45,0.75);
+    }
+    .ind-btn-anti.active-state { box-shadow: 0 0 15px rgba(0,229,255,0.9), inset 0 3px 7px rgba(255,255,255,0.75); }
+    .ind-btn:disabled {
+      opacity: 0.35;
+      filter: grayscale(0.75);
+      cursor: not-allowed;
+      box-shadow: inset 0 2px 4px rgba(0,0,0,0.6) !important;
+    }
+
+    .ind-btn-reset {
+      background: radial-gradient(circle at 32% 28%, #fff59d 0%, #ffd600 52%, #b28704 100%);
+      color: #241900; text-shadow: 0 1px 0 rgba(255,255,255,0.4);
+      box-shadow: inset 0 3px 5px rgba(255,255,255,0.55), inset 0 -3px 6px rgba(60,40,0,0.7);
+    }
+    .ind-btn-reset:active { box-shadow: 0 0 14px rgba(255,214,0,0.9), inset 0 3px 7px rgba(0,0,0,0.4); }
+
+    .slider-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: stretch; }
+    .slider-wrap {
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      background: #0d1520; border: 1px solid #2c3e50; border-radius: 5px; padding: 6px 8px;
+    }
+    .slider-head { display: flex; flex-direction: column; align-items: center; gap: 1px; font-family: var(--mono); font-size: 0.68rem; white-space: nowrap; }
+    .vctrl-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+    input[type="range"].v-slider {
+      writing-mode: vertical-lr;
+      direction: rtl;
+      width: 24px;
+      height: 76px;
+      margin: 0;
+      accent-color: var(--cyan);
+      cursor: pointer;
+    }
+    .knob-btn {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: radial-gradient(circle at 32% 30%, #455a64 0%, #1c2833 70%, #0b1117 100%);
+      border: 2px solid #546e7a;
+      box-shadow: 0 3px 8px rgba(0,0,0,0.65), inset 0 1px 2px rgba(255,255,255,0.2);
+      position: relative; cursor: pointer; padding: 0;
+      touch-action: manipulation;
+    }
+    .knob-btn:active { transform: scale(0.95); }
+    .knob-btn .knob-ind {
+      position: absolute; top: 5px; left: 50%; transform: translateX(-50%);
+      width: 3px; height: 11px; border-radius: 2px; background: var(--cyan);
+      box-shadow: 0 0 6px var(--cyan);
+    }
+    .knob-btn.ferr .knob-ind { background: #ffd600; box-shadow: 0 0 6px #ffd600; }
+
+    .btn-row-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .btn {
+      font-family: var(--font); font-size: 0.76rem; font-weight: 700; min-height: 38px;
+      padding: 8px; border-radius: 4px; border: 1px solid var(--border); cursor: pointer;
+      touch-action: manipulation; user-select: none; -webkit-user-select: none;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-hor { background: var(--green); color: #04120a; border-color: #9effc4; }
+    .btn-sec { background: #192433; color: var(--text); border-color: var(--border); }
+    .btn-danger-outline { background: #21090e; color: #ff6e7e; border-color: #6b1d2b; }
+
+    .config-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin-bottom: 8px; }
+    .field { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+    .field input { background: var(--panel-alt); border: 1px solid var(--border); color: var(--text); font-family: var(--mono); font-size: 0.88rem; min-height: 36px; padding: 6px 8px; border-radius: 4px; }
+    .field input:focus { outline: none; border-color: var(--cyan); }
+    .field small { font-size: 0.64rem; color: var(--muted); }
+
+    .log-box { background: #05080c; border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; font-family: var(--mono); font-size: 0.72rem; height: clamp(220px, 46dvh, 380px); overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+    .log-line { display: flex; gap: 6px; border-bottom: 1px solid #0f1620; padding-bottom: 2px; word-break: break-word; }
+    .log-time { color: var(--muted); flex-shrink: 0; }
+    .log-tag { font-weight: 700; min-width: 48px; flex-shrink: 0; }
+    .log-tag.sys { color: var(--cyan); }
+    .log-tag.cmd { color: var(--yellow); }
+    .log-tag.alm { color: var(--red); }
+    .log-tag.est { color: var(--green); }
+
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+    .blink { animation: pulse 0.8s infinite; }
+
+    footer { text-align: center; font-size: 0.66rem; color: var(--muted); padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid #141c27; }
+
+    @media (max-width: 900px) {
+      .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .ctrl-body { grid-template-columns: 1fr; gap: 8px; }
+    }
+
+    @media (max-width: 640px) {
+      .topbar { padding: 6px 10px; }
+      .brand span { display: none; }
+      .clock { border-left: none; padding-left: 0; margin-left: auto; }
+      .tabs { padding: 4px 8px 0; }
+      .tab-btn { padding: 6px 10px; font-size: 0.74rem; }
+      .container { padding: 6px 8px 12px; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+      .kpi-grid .kpi-card:first-child { grid-column: 1 / -1; }
+      .io-strip { grid-template-columns: repeat(3, 1fr); gap: 5px; }
+      .ind-bezel { width: 56px; height: 56px; }
+      .field input { font-size: 16px; }
+      .config-grid { grid-template-columns: 1fr; }
+      .btn-row-2 { grid-template-columns: 1fr; }
+    }
+
+    /* === MODO CELULAR: BOTÃO TELA CHEIA E AVISO DE ROTAÇÃO === */
+    .btn-fullscreen {
+      font-family: var(--mono);
+      font-size: 0.62rem;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 3px;
+      border: 1px solid #1f5c6e;
+      background: #0b2430;
+      color: var(--cyan);
+      cursor: pointer;
+      touch-action: manipulation;
+      white-space: nowrap;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .btn-fullscreen:active { transform: scale(0.94); }
+
+    .rotate-hint {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(7, 11, 16, 0.96);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 24px;
+      text-align: center;
+    }
+    .rotate-hint.dismissed { display: none !important; }
+    .rotate-icon {
+      width: 58px;
+      height: 36px;
+      border: 3px solid var(--cyan);
+      border-radius: 6px;
+      position: relative;
+      animation: rotatePhone 2.2s ease-in-out infinite;
+    }
+    .rotate-icon::after {
+      content: "";
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--cyan);
+      transform: translateY(-50%);
+    }
+    @keyframes rotatePhone {
+      0%, 25% { transform: rotate(-90deg); }
+      55%, 85% { transform: rotate(0deg); }
+      100% { transform: rotate(-90deg); }
+    }
+    .rotate-hint h2 { font-size: 1rem; color: var(--cyan); letter-spacing: 0.4px; }
+    .rotate-hint p { font-size: 0.8rem; color: var(--muted); max-width: 280px; line-height: 1.4; }
+
+    @media (orientation: portrait) and (max-width: 640px) {
+      .rotate-hint { display: flex; }
+    }
+
+    /* === LAYOUT IHM DE BOLSO — PAISAGEM (SEM ROLAGEM NA ABA OPERAÇÃO) === */
+    @media (orientation: landscape) and (max-height: 540px),
+           (orientation: landscape) and (max-width: 960px) {
+      html, body {
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+
+      body {
+        padding-left: max(4px, env(safe-area-inset-left));
+        padding-right: max(4px, env(safe-area-inset-right));
+      }
+
+      .topbar {
+        padding: 3px 10px;
+        gap: 6px;
+        flex-wrap: nowrap;
+        flex-shrink: 0;
+      }
+      .brand h1 { font-size: 0.82rem; white-space: nowrap; }
+      .brand span { display: none; }
+      .top-status { flex-wrap: nowrap; gap: 4px; }
+      .badge { font-size: 0.58rem; padding: 2px 5px; gap: 4px; }
+      .clock { font-size: 0.7rem; padding-left: 6px; white-space: nowrap; }
+
+      .tabs {
+        padding: 2px 10px 0;
+        gap: 3px;
+        flex-shrink: 0;
+      }
+      .tab-btn {
+        font-size: 0.7rem;
+        padding: 4px 10px;
+      }
+      .tab-btn.active { padding-bottom: 5px; }
+
+      .container {
+        max-width: none;
+        padding: 4px 6px max(4px, env(safe-area-inset-bottom));
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      footer { display: none; }
+
+      /* Aba Sinótico & Operação: Sinótico à esquerda + Painel de comandos à direita */
+      #tab-operacao.active {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 240px;
+        grid-template-columns: minmax(0, 1fr) clamp(206px, 31vw, 268px);
+        gap: 6px;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      #tab-operacao .synoptic-card {
+        margin-bottom: 0;
+        padding: 4px 6px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 3px;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      #tab-operacao .synoptic-header {
+        margin-bottom: 0;
+        padding: 2px 6px 3px !important;
+        flex-shrink: 0;
+      }
+      #tab-operacao .synoptic-header strong {
+        font-size: 0.8rem !important;
+        letter-spacing: 0.5px !important;
+      }
+
+      #tab-operacao svg#planta {
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 100%;
+        height: 100%;
+        max-height: calc(100vh - 106px);
+        max-height: calc(100dvh - 106px);
+      }
+
+      #tab-operacao .io-strip {
+        grid-template-columns: repeat(7, 1fr);
+        gap: 3px;
+        margin-top: 0;
+        flex-shrink: 0;
+      }
+      #tab-operacao .io-item {
+        font-size: 0.56rem;
+        padding: 2px 1px;
+        white-space: nowrap;
+      }
+
+      /* Painel direito compacto para operação com polegares */
+      #tab-operacao .ctrl-card {
+        padding: 6px;
+        gap: 5px;
+        min-height: 0;
+        overflow: hidden;
+        justify-content: space-between;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      #tab-operacao .ctrl-title {
+        font-size: 0.58rem;
+        letter-spacing: 0.35px;
+        padding-bottom: 3px;
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        flex-shrink: 0;
+      }
+
+      #tab-operacao .ctrl-body {
+        grid-template-columns: 1fr;
+        gap: 5px;
+        flex: 1 1 auto;
+        align-content: space-between;
+        min-height: 0;
+      }
+
+      #tab-operacao .ind-panel {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 5px 4px;
+        padding: 6px 4px;
+        justify-items: center;
+      }
+      #tab-operacao .ind-unit { gap: 2px; }
+      #tab-operacao .ind-tag { font-size: 0.5rem; padding: 1px 4px; }
+      #tab-operacao .ind-bezel {
+        width: 48px;
+        height: 48px;
+        width: clamp(44px, 12.2dvh, 54px);
+        height: clamp(44px, 12.2dvh, 54px);
+        padding: 4px;
+      }
+      #tab-operacao .ind-btn { font-size: 0.72rem; }
+      #tab-operacao .ind-btn small { font-size: 0.42rem; margin-top: 1px; }
+
+      #tab-operacao .slider-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 5px;
+      }
+      #tab-operacao .slider-wrap { padding: 4px 5px; gap: 2px; }
+      #tab-operacao .slider-head { font-size: 0.56rem; line-height: 1.15; }
+      #tab-operacao .vctrl-row { gap: 6px; }
+      #tab-operacao input[type="range"].v-slider {
+        width: 22px;
+        height: 64px;
+        height: clamp(50px, 17dvh, 76px);
+      }
+      #tab-operacao .knob-btn { width: 34px; height: 34px; }
+      #tab-operacao .knob-btn .knob-ind { height: 9px; top: 4px; }
+
+      /* Aba Parâmetros: grade aproveitando a largura da tela */
+      #tab-config .config-grid {
+        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+        gap: 6px;
+        margin-bottom: 6px;
+      }
+      #tab-config .field { padding: 5px 8px; gap: 2px; }
+      #tab-config .field label { font-size: 0.66rem; }
+      #tab-config .field input,
+      #tab-config .field select {
+        font-size: 16px;
+        min-height: 34px;
+        padding: 4px 7px;
+      }
+      #tab-config .btn-row-2 { grid-template-columns: repeat(2, 1fr); }
+
+      /* Aba Log de Eventos */
+      #tab-log .log-box {
+        height: calc(100vh - 122px);
+        height: calc(100dvh - 122px);
+        font-size: 0.66rem;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="rotateHint" class="rotate-hint" role="dialog" aria-label="Girar aparelho">
+    <div class="rotate-icon"></div>
+    <h2>Gire o celular para a horizontal</h2>
+    <p>O painel da CHEsteira foi otimizado para visualização em paisagem, exibindo o sinótico e os botões sem rolagem.</p>
+    <button type="button" class="btn btn-sec" onclick="this.closest('#rotateHint').classList.add('dismissed')">Usar mesmo assim</button>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <h1>CHEsteira V01</h1>
+      <span>SCADA / IHM Chão de Fábrica • by CH. Santos</span>
+    </div>
+    <div class="top-status">
+      <div id="badgeMqtt" class="badge err"><span class="dot"></span>MQTT: OFFLINE</div>
+      <div id="badgeEsp" class="badge warn"><span class="dot"></span>ESP32: AGUARDANDO</div>
+      <div id="clock" class="clock">--:--:--</div>
+      <button id="btnFullscreen" type="button" class="btn-fullscreen" onclick="alternarTelaCheia()" title="Tela cheia em paisagem">&#x26F6; FULL</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" onclick="openTab('operacao', this)">Sinótico &amp; Operação</button>
+    <button class="tab-btn" onclick="openTab('config', this)">Parâmetros &amp; Tempos</button>
+    <button class="tab-btn" onclick="openTab('log', this)">Log de Eventos</button>
+  </nav>
+
+  <main class="container">
+
+
+
+    <section id="tab-operacao" class="tab-pane active">
+      <div class="synoptic-card">
+        <div class="synoptic-header" style="justify-content:center; padding: 6px 10px;">
+          <strong style="font-size: 1.15rem; letter-spacing: 0.8px; text-align: center; color: #e6f1ff;">LINHA DE MANUFATURA E PALETIZAÇÃO</strong>
+        </div>
+
+        <svg id="planta" viewBox="4 -32 828 364" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <!-- Grade industrial discreta -->
+            <pattern id="gridSm" width="16" height="16" patternUnits="userSpaceOnUse">
+              <path d="M 16 0 L 0 0 0 16" fill="none" stroke="#131c26" stroke-width="0.6"/>
+            </pattern>
+            <pattern id="gridLg" width="80" height="80" patternUnits="userSpaceOnUse">
+              <rect width="80" height="80" fill="url(#gridSm)"/>
+              <path d="M 80 0 L 0 0 0 80" fill="none" stroke="#1b2633" stroke-width="1"/>
+            </pattern>
+
+            <!-- Faixa de segurança zebrada -->
+            <pattern id="hazard" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="8" height="16" fill="#d4a017"/>
+              <rect x="8" width="8" height="16" fill="#181c20"/>
+            </pattern>
+
+            <!-- Gradientes metálicos industriais -->
+            <linearGradient id="aluV" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#dfe6ed"/>
+              <stop offset="18%" stop-color="#a8b5c2"/>
+              <stop offset="52%" stop-color="#697887"/>
+              <stop offset="85%" stop-color="#9aa7b5"/>
+              <stop offset="100%" stop-color="#485563"/>
+            </linearGradient>
+            <linearGradient id="aluH" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#4a5766"/>
+              <stop offset="20%" stop-color="#cbd5df"/>
+              <stop offset="50%" stop-color="#92a1b0"/>
+              <stop offset="80%" stop-color="#5d6c7c"/>
+              <stop offset="100%" stop-color="#35404c"/>
+            </linearGradient>
+            <linearGradient id="rodV" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ffffff"/>
+              <stop offset="30%" stop-color="#c9d3dc"/>
+              <stop offset="70%" stop-color="#6c7a88"/>
+              <stop offset="100%" stop-color="#e2e8ee"/>
+            </linearGradient>
+            <linearGradient id="rodH" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#7c8a98"/>
+              <stop offset="32%" stop-color="#ffffff"/>
+              <stop offset="68%" stop-color="#9aa8b6"/>
+              <stop offset="100%" stop-color="#4d5a68"/>
+            </linearGradient>
+            <linearGradient id="endCap" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#3a4552"/>
+              <stop offset="50%" stop-color="#1f2730"/>
+              <stop offset="100%" stop-color="#10161d"/>
+            </linearGradient>
+            <linearGradient id="frameRail" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#7d8c9c"/>
+              <stop offset="16%" stop-color="#b8c4cf"/>
+              <stop offset="50%" stop-color="#52606e"/>
+              <stop offset="100%" stop-color="#2c3540"/>
+            </linearGradient>
+            <linearGradient id="beltOff" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#3d4650"/>
+              <stop offset="45%" stop-color="#252c34"/>
+              <stop offset="100%" stop-color="#14191e"/>
+            </linearGradient>
+            <linearGradient id="beltOn" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#2dd47a"/>
+              <stop offset="45%" stop-color="#0b8f4c"/>
+              <stop offset="100%" stop-color="#054f2a"/>
+            </linearGradient>
+            <linearGradient id="motorStop" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#607080"/>
+              <stop offset="40%" stop-color="#3c4854"/>
+              <stop offset="100%" stop-color="#1f2730"/>
+            </linearGradient>
+            <linearGradient id="motorHor" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#5698ff"/>
+              <stop offset="40%" stop-color="#1e60cc"/>
+              <stop offset="100%" stop-color="#0c2e6b"/>
+            </linearGradient>
+            <linearGradient id="motorAnti" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ffb74d"/>
+              <stop offset="40%" stop-color="#e67e00"/>
+              <stop offset="100%" stop-color="#7a3e00"/>
+            </linearGradient>
+            <linearGradient id="gearbox" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#9aa8b6"/>
+              <stop offset="55%" stop-color="#5a6877"/>
+              <stop offset="100%" stop-color="#2d3640"/>
+            </linearGradient>
+            <linearGradient id="boxGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#e09a52"/>
+              <stop offset="55%" stop-color="#bd712b"/>
+              <stop offset="100%" stop-color="#874c18"/>
+            </linearGradient>
+            <linearGradient id="woodGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#b57c44"/>
+              <stop offset="100%" stop-color="#6d451e"/>
+            </linearGradient>
+            <linearGradient id="pressHeadOff" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ffaa33"/>
+              <stop offset="60%" stop-color="#cc6d00"/>
+              <stop offset="100%" stop-color="#7a3f00"/>
+            </linearGradient>
+            <linearGradient id="pressHeadOn" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ff6b6b"/>
+              <stop offset="60%" stop-color="#d50000"/>
+              <stop offset="100%" stop-color="#6e0000"/>
+            </linearGradient>
+            <radialGradient id="rollerGrad" cx="35%" cy="35%" r="65%">
+              <stop offset="0%" stop-color="#e4ebf2"/>
+              <stop offset="55%" stop-color="#7c8b99"/>
+              <stop offset="100%" stop-color="#2d3742"/>
+            </radialGradient>
+            <linearGradient id="gantry" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#3c4856"/>
+              <stop offset="100%" stop-color="#1b232c"/>
+            </linearGradient>
+            <linearGradient id="sensorBody" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#2d3844"/>
+              <stop offset="50%" stop-color="#1a222b"/>
+              <stop offset="100%" stop-color="#0f151b"/>
+            </linearGradient>
+            <filter id="glowRed" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="3" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+            <filter id="glowGreen" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="2.5" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+                      <!-- Malha / tela de proteção laranja NR-12 -->
+            <pattern id="nr12Mesh" width="12" height="12" patternUnits="userSpaceOnUse">
+              <path d="M 12 0 L 0 0 0 12" fill="none" stroke="#ff6d00" stroke-width="0.9" opacity="0.45"/>
+              <path d="M 0 0 L 12 12 M 12 0 L 0 12" fill="none" stroke="#ff9100" stroke-width="0.35" opacity="0.22"/>
+            </pattern>
+          </defs>
+
+          <!-- Fundo SCADA -->
+          <rect x="0" y="-38" width="850" height="378" fill="#0b1118"/>
+          <rect x="0" y="-38" width="850" height="378" fill="url(#gridLg)"/>
+
+          <!-- Barra de piso industrial -->
+          <rect x="0" y="308" width="850" height="32" fill="#0a0f14"/>
+          <rect x="0" y="308" width="850" height="4" fill="url(#hazard)" opacity="0.65"/>
+          <line x1="0" y1="308" x2="850" y2="308" stroke="#47586b" stroke-width="1.5"/>
+
+          <!-- Cabeçalho técnico interno do sinótico -->
+<rect x="8" y="-28" width="142" height="30" rx="3" fill="#0d1520" stroke="#28384a" stroke-width="1"/>
+          <text x="16" y="-17" fill="#6f859c" font-family="monospace" font-size="7.5" font-weight="bold">CONTADOR TOTAL (NVS)</text>
+          <text id="svgTotal" x="16" y="-4" fill="#00e5ff" font-family="monospace" font-size="12" font-weight="bold">TOT: 0</text>
+          <!-- Status de sentido / máquina parada logo abaixo do totalizador -->
+          <rect id="svgDirBox" x="8" y="4" width="142" height="19" rx="3" fill="#131c26" stroke="#36485c" stroke-width="1"/>
+          <text id="svgDirMsg" x="79" y="16.5" text-anchor="middle" fill="#8aa0b8" font-family="monospace" font-size="8" font-weight="bold">MÁQUINA PARADA</text>
+
+          <!-- Torre luminosa (Andon) montada sobre a máquina (viga superior do pórtico y=26) -->
+          <g id="svgAndon" transform="translate(598, -28)">
+
+            <!-- Corpo da torre luminosa -->
+            <rect x="7" y="3" width="16" height="36" rx="3" fill="#182028" stroke="#53687e" stroke-width="1"/>
+            <!-- LED Vermelho -->
+            <circle id="andonRed" cx="15" cy="11" r="4.8" fill="#421018" stroke="#2a0a10" stroke-width="0.6"/>
+            <!-- LED Amarelo -->
+            <circle id="andonYel" cx="15" cy="21" r="4.8" fill="#423708" stroke="#2a2204" stroke-width="0.6"/>
+            <!-- LED Verde -->
+            <circle id="andonGrn" cx="15" cy="31" r="4.8" fill="#0a3822" stroke="#062415" stroke-width="0.6"/>
+            <!-- Haste metálica e base flangeada apoiada na viga (y=54 -> mundo y=26) -->
+            <rect x="12.5" y="39" width="5" height="12" fill="url(#aluH)"/>
+            <rect x="4" y="50" width="22" height="5" rx="1" fill="#3a4756" stroke="#1f2833" stroke-width="0.8"/>
+          </g>
+
+          <!-- Indicador visual ao lado da ferramenta: Máquina Parada ou Reversão -->
+          <g id="svgStatusSimbolo" transform="translate(716, -24) scale(1.35)">
+            <!-- Símbolo: Máquina Parada -->
+            <g id="svgSimbParada" visibility="visible">
+              <circle cx="16" cy="16" r="13" fill="#2c0b12" stroke="#ff1744" stroke-width="2"/>
+              <rect x="10.5" y="10.5" width="11" height="11" rx="1.5" fill="#ff1744"/>
+            </g>
+            <!-- Símbolo: Reversão (Sentido Anti-Horário) -->
+            <g id="svgSimbReversao" visibility="hidden">
+              <circle cx="16" cy="16" r="13" fill="#2b1900" stroke="#ff9100" stroke-width="2"/>
+              <path d="M 22,12 A 7,7 0 1 0 22,20" fill="none" stroke="#ffab40" stroke-width="2.4" stroke-linecap="round"/>
+              <polygon points="11,9 11,16 5.5,12.5" fill="#ffab40"/>
+            </g>
+          </g>
+
+          <!-- Pórtico estrutural (alumínio 40x40) que sustenta SS1, Y3 e SS2 -->
+          <g id="svgGantry" opacity="0.95">
+            <!-- Colunas -->
+            <rect x="208" y="34" width="10" height="190" fill="url(#aluH)" stroke="#232f3d" stroke-width="0.8"/>
+            <rect x="608" y="34" width="10" height="190" fill="url(#aluH)" stroke="#232f3d" stroke-width="0.8"/>
+            <!-- Viga superior -->
+            <rect x="204" y="26" width="418" height="14" rx="1" fill="url(#aluV)" stroke="#232f3d" stroke-width="1"/>
+            <!-- Ranhuras perfil T-slot -->
+            <line x1="206" y1="31" x2="620" y2="31" stroke="#303d4c" stroke-width="1"/>
+            <line x1="206" y1="35" x2="620" y2="35" stroke="#303d4c" stroke-width="1"/>
+            <!-- Cantoneiras -->
+            <polygon points="218,40 236,40 218,58" fill="#526171" stroke="#222d3a" stroke-width="0.8"/>
+            <polygon points="608,40 590,40 608,58" fill="#526171" stroke="#222d3a" stroke-width="0.8"/>
+          </g>
+
+          <!-- Pernas estruturais da esteira com sapatas niveladoras -->
+          <g id="svgEstrutura">
+            <!-- Perna esquerda -->
+            <rect x="148" y="238" width="16" height="64" fill="url(#aluH)" stroke="#1f2833" stroke-width="1"/>
+            <rect x="140" y="302" width="32" height="6" rx="1" fill="#3a4654" stroke="#1b232d" stroke-width="1"/>
+            <!-- Perna central -->
+            <rect x="380" y="238" width="16" height="64" fill="url(#aluH)" stroke="#1f2833" stroke-width="1"/>
+            <rect x="372" y="302" width="32" height="6" rx="1" fill="#3a4654" stroke="#1b232d" stroke-width="1"/>
+            <!-- Perna direita -->
+            <rect x="616" y="238" width="16" height="64" fill="url(#aluH)" stroke="#1f2833" stroke-width="1"/>
+            <rect x="608" y="302" width="32" height="6" rx="1" fill="#3a4654" stroke="#1b232d" stroke-width="1"/>
+            <!-- Longarina inferior -->
+            <rect x="164" y="274" width="452" height="8" fill="#313e4d" stroke="#1d2630" stroke-width="0.8"/>
+          </g>
+
+          <!-- Painel Elétrico Industrial (embaixo da esteira, porta fechada, 220 Vac, raio laranja, chave seccionadora) -->
+          <g id="svgPainelEletrico" transform="translate(183, 246)">
+            <!-- Pés / base do gabinete apoiada no piso (y=60 -> mundo y=306) -->
+            <rect x="6" y="56" width="12" height="6" fill="#232c36" stroke="#11161c" stroke-width="0.8"/>
+            <rect x="94" y="56" width="12" height="6" fill="#232c36" stroke="#11161c" stroke-width="0.8"/>
+            <!-- Carcaça externa do painel -->
+            <rect x="0" y="0" width="112" height="57" rx="2" fill="#5c6873" stroke="#222a33" stroke-width="1.3"/>
+            <!-- Porta fechada com chanfro interno -->
+            <rect x="4" y="4" width="104" height="49" rx="1.5" fill="#7c8996" stroke="#36404a" stroke-width="1.1"/>
+            <!-- Sombra/fresta da porta fechada -->
+            <rect x="5.5" y="5.5" width="101" height="46" rx="1" fill="none" stroke="#9eaab6" stroke-width="0.6" opacity="0.6"/>
+            <!-- Dobradiças laterais esquerdas -->
+            <rect x="2" y="10" width="3.5" height="8" rx="0.5" fill="#2e3740"/>
+            <rect x="2" y="38" width="3.5" height="8" rx="0.5" fill="#2e3740"/>
+            <!-- Fecho / maçaneta direita -->
+            <rect x="100" y="23" width="4.5" height="11" rx="1" fill="#2a333c" stroke="#141a20" stroke-width="0.6"/>
+            <circle cx="102.2" cy="28.5" r="1.2" fill="#cfd8dc"/>
+
+            <!-- Triângulo de alerta com raio laranja (símbolo de eletricidade) -->
+            <polygon points="34,11 19,35 49,35" fill="#ffd600" stroke="#1c2228" stroke-width="1.4" stroke-linejoin="round"/>
+            <polygon points="35.5,16 29,26.5 34.5,26.5 31.8,33.5 39.8,22.5 34.5,22.5"
+                     fill="#ff6d00" stroke="#9c3d00" stroke-width="0.5" stroke-linejoin="round"/>
+
+            <!-- Etiqueta "220 Vac" -->
+            <rect x="15" y="38" width="38" height="11" rx="1.5" fill="#182028" stroke="#ff9100" stroke-width="0.8"/>
+            <text x="34" y="46.2" text-anchor="middle" fill="#ffd600" font-family="monospace" font-size="7.5" font-weight="bold">220 Vac</text>
+
+            <!-- Chave Seccionadora Rotativa (base amarela + manopla vermelha) -->
+            <g transform="translate(76, 28)">
+              <rect x="-12" y="-12" width="24" height="24" rx="2" fill="#ffd600" stroke="#1c2228" stroke-width="1.1"/>
+              <circle cx="0" cy="0" r="8.5" fill="#2b333b" stroke="#14191f" stroke-width="0.8"/>
+              <!-- Manopla vermelha em posição ON (I) -->
+              <rect x="-3" y="-9.5" width="6" height="19" rx="1.5" fill="#d50000" stroke="#5c0000" stroke-width="0.8" transform="rotate(-32)"/>
+              <circle cx="0" cy="0" r="2.2" fill="#ff5252"/>
+              <text x="0" y="-14" text-anchor="middle" fill="#1c2228" font-family="monospace" font-size="5" font-weight="bold">SECC.</text>
+            </g>
+
+            <!-- LED sinalizador vermelho indicando painel ligado -->
+            <g transform="translate(57, 12)">
+              <circle cx="0" cy="0" r="5" fill="#2b333b" stroke="#14191f" stroke-width="0.8"/>
+              <circle cx="0" cy="0" r="3.4" fill="#ff1744" filter="url(#glowRed)"/>
+              <circle cx="-1" cy="-1" r="1.1" fill="#ff8a80" opacity="0.85"/>
+              <text x="0" y="9.5" text-anchor="middle" fill="#1c2228" font-family="monospace" font-size="4.2" font-weight="bold">LIG.</text>
+            </g>
+
+            <!-- Rótulo inferior discreto -->
+            <text x="76" y="49" text-anchor="middle" fill="#1d2630" font-family="monospace" font-size="5.5" font-weight="bold">Q1 • GERAL</text>
+          </g>
+
+          <!-- Motor elétrico trifásico WEG + Motoredutor -->
+          <g id="svgMotor" transform="translate(26, 240)">
+            <!-- Base do motor -->
+            <rect x="10" y="54" width="52" height="14" rx="1" fill="#3b4856" stroke="#1c242e" stroke-width="1"/>
+            <rect x="6" y="64" width="60" height="4" fill="#232c36"/>
+            <!-- Tampa traseira / ventoinha -->
+            <path d="M 6,16 C 0,16 0,52 6,52 L 16,52 L 16,16 Z" fill="#2a3440" stroke="#141b22" stroke-width="1"/>
+            <!-- Carcaça aletada do motor -->
+            <rect id="motorCorpo" x="14" y="14" width="48" height="40" rx="2" fill="url(#motorStop)" stroke="#16202a" stroke-width="1.2"/>
+            <line x1="16" y1="20" x2="60" y2="20" stroke="#0d141c" stroke-width="1.6"/>
+            <line x1="16" y1="26" x2="60" y2="26" stroke="#0d141c" stroke-width="1.6"/>
+            <line x1="16" y1="32" x2="60" y2="32" stroke="#0d141c" stroke-width="1.6"/>
+            <line x1="16" y1="38" x2="60" y2="38" stroke="#0d141c" stroke-width="1.6"/>
+            <line x1="16" y1="44" x2="60" y2="44" stroke="#0d141c" stroke-width="1.6"/>
+            <line x1="16" y1="50" x2="60" y2="50" stroke="#0d141c" stroke-width="1.6"/>
+            <!-- Caixa de ligação superior -->
+            <rect x="26" y="4" width="24" height="11" rx="1" fill="#394654" stroke="#1a222b" stroke-width="1"/>
+            <circle cx="38" cy="9.5" r="2" fill="#8898aa"/>
+            <!-- Redutor / caixa de engrenagens -->
+            <rect x="62" y="10" width="40" height="48" rx="3" fill="url(#gearbox)" stroke="#1d2630" stroke-width="1.2"/>
+            <circle cx="82" cy="34" r="15" fill="#2c3642" stroke="#9aa8b6" stroke-width="1.5"/>
+            <line id="motorEixo" x1="70" y1="34" x2="94" y2="34" stroke="#cfd8dc" stroke-width="3.5" stroke-linecap="round"/>
+            <line id="motorEixo2" x1="82" y1="22" x2="82" y2="46" stroke="#7a8999" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="82" cy="34" r="4.5" fill="#dfe6ed" stroke="#1f2730" stroke-width="1"/>
+            <!-- Etiqueta técnica -->
+            <text x="38" y="64" text-anchor="middle" fill="#b0c0d0" font-family="monospace" font-size="7" font-weight="bold">M1 • INV</text>
+          </g>
+
+          <!-- Correia transportadora + chassi lateral + roletes -->
+          <g id="svgEsteira">
+            <!-- Corpo da correia -->
+            <rect id="correiaCorpo" x="104" y="212" width="574" height="32" rx="16" fill="url(#beltOff)" stroke="#627385" stroke-width="1.5"/>
+            <!-- Taliscas animadas -->
+            <g id="taliscas"></g>
+            <!-- Longarina lateral em perfil metálico -->
+            <rect x="114" y="220" width="554" height="16" rx="2" fill="url(#frameRail)" stroke="#1c2530" stroke-width="1"/>
+            <!-- Parafusos da lateral -->
+            <circle cx="156" cy="228" r="2" fill="#2a3542"/>
+            <circle cx="240" cy="228" r="2" fill="#2a3542"/>
+            <circle cx="320" cy="228" r="2" fill="#2a3542"/>
+            <circle cx="400" cy="228" r="2" fill="#2a3542"/>
+            <circle cx="480" cy="228" r="2" fill="#2a3542"/>
+            <circle cx="584" cy="228" r="2" fill="#2a3542"/>
+            <circle cx="634" cy="228" r="2" fill="#2a3542"/>
+            <!-- Roletes de tração e retorno -->
+            <circle cx="120" cy="228" r="14" fill="url(#rollerGrad)" stroke="#1c2630" stroke-width="1.5"/>
+            <circle cx="662" cy="228" r="14" fill="url(#rollerGrad)" stroke="#1c2630" stroke-width="1.5"/>
+            <circle cx="120" cy="228" r="4.5" fill="#1b242e" stroke="#9fb0c2" stroke-width="1"/>
+            <circle cx="662" cy="228" r="4.5" fill="#1b242e" stroke="#9fb0c2" stroke-width="1"/>
+            <!-- Guia lateral da correia -->
+            <rect x="122" y="207" width="538" height="4" fill="#4f6072" opacity="0.8"/>
+          </g>
+
+          <!-- Correia síncrona dentada ligando o motoredutor (108,274) ao rolete da esteira (120,228) -->
+          <g id="svgCorreiaSincrona">
+            <!-- Corpo da correia síncrona -->
+            <path d="M 94,271 L 106,225 A 14,14 0 0 1 134,231 L 122,277 A 14,14 0 0 1 94,271 Z"
+                  fill="none" stroke="#1c232b" stroke-width="5.5" stroke-linejoin="round"/>
+            <!-- Dentes externos animados da correia síncrona -->
+            <path id="correiaSincDentes" d="M 94,271 L 106,225 A 14,14 0 0 1 134,231 L 122,277 A 14,14 0 0 1 94,271 Z"
+                  fill="none" stroke="#7c8f9e" stroke-width="2.2" stroke-dasharray="4,3" stroke-linejoin="round"/>
+            <!-- Flanges das polias sincronizadas -->
+            <circle cx="108" cy="274" r="10.5" fill="none" stroke="#9eb0c2" stroke-width="1.2"/>
+            <circle cx="120" cy="228" r="10" fill="none" stroke="#9eb0c2" stroke-width="1.2"/>
+          </g>
+
+          <!-- Magazine / Alimentador de peças elevado até o limite superior da grade NR-12 (y=34) -->
+          <g id="svgMagazine">
+            <!-- Cabeçalho compacto: nome MAGAZINE + contador de peças lado a lado -->
+            <rect x="52" y="37" width="88" height="17" rx="2.5" fill="#0d1520" stroke="#36485c" stroke-width="1"/>
+            <text x="58" y="48.5" fill="#8aa0b8" font-family="monospace" font-size="7.2" font-weight="bold">MAGAZINE</text>
+            <rect x="103" y="39.5" width="34" height="12" rx="2" fill="#071018" stroke="#00e5ff" stroke-width="0.9"/>
+            <text id="svgMagCount" x="120" y="48.5" text-anchor="middle" fill="#00e5ff" font-family="monospace" font-size="9" font-weight="bold">10</text>
+            <!-- Estrutura estendida do magazine até o limite da grade -->
+            <rect x="74" y="56" width="44" height="113" fill="#18222e" stroke="#4f6277" stroke-width="1.2"/>
+            <!-- Pilha visual dinâmica (até 6 peças visíveis) -->
+            <g id="svgMagStack">
+              <rect x="80" y="71" width="32" height="13" rx="1" fill="url(#boxGrad)" stroke="#5c3412" stroke-width="1"/>
+              <rect x="80" y="87" width="32" height="13" rx="1" fill="url(#boxGrad)" stroke="#5c3412" stroke-width="1"/>
+              <rect x="80" y="103" width="32" height="13" rx="1" fill="url(#boxGrad)" stroke="#5c3412" stroke-width="1"/>
+              <rect x="80" y="119" width="32" height="13" rx="1" fill="url(#boxGrad)" stroke="#5c3412" stroke-width="1"/>
+              <rect x="80" y="135" width="32" height="13" rx="1" fill="url(#boxGrad)" stroke="#5c3412" stroke-width="1"/>
+              <rect x="80" y="151" width="32" height="13" rx="1" fill="url(#boxGrad)" stroke="#5c3412" stroke-width="1"/>
+            </g>
+          </g>
+
+          <!-- Coluna discreta de fixação do atuador Y1 -->
+          <g id="svgColunaY1">
+            <rect x="13" y="162" width="9" height="142" fill="url(#aluH)" stroke="#1f2833" stroke-width="0.9"/>
+            <rect x="9" y="302" width="17" height="6" rx="1" fill="#3a4654" stroke="#1b232d" stroke-width="0.9"/>
+            <rect x="22" y="176" width="4" height="16" fill="#4f6072" stroke="#1f2833" stroke-width="0.7"/>
+          </g>
+
+          <!-- ATUADOR Y1: Cilindro Pneumático ISO 15552 Fino (Municiador) -->
+          <g id="svgY1">
+            <!-- Mangueira azul de ar comprimido -->
+            <path d="M 33,172 C 33,154 48,154 48,172" fill="none" stroke="#00b0ff" stroke-width="1.6" opacity="0.8"/>
+            <!-- Suporte traseiro -->
+            <rect x="17" y="169" width="7" height="32" fill="#3a4756" stroke="#1b232c" stroke-width="1"/>
+            <!-- Tag industrial -->
+            <rect x="26" y="140" width="38" height="13" rx="2" fill="#0d1520" stroke="#36485c" stroke-width="1"/>
+            <text x="45" y="149.5" text-anchor="middle" fill="#dce8f5" font-family="monospace" font-size="8.5" font-weight="bold" id="lblY1">Y1</text>
+            <!-- Camisa fina do cilindro alumínio anodizado -->
+            <rect id="y1Camisa" x="28" y="175" width="54" height="18" rx="1" fill="url(#aluV)" stroke="#232f3d" stroke-width="1"/>
+            <!-- Tirantes do cilindro -->
+            <line x1="28" y1="178" x2="82" y2="178" stroke="#3b4856" stroke-width="1"/>
+            <line x1="28" y1="190" x2="82" y2="190" stroke="#3b4856" stroke-width="1"/>
+            <!-- Cabeçotes pretos finos -->
+            <rect x="24" y="173" width="8" height="22" rx="1" fill="url(#endCap)" stroke="#0d1218" stroke-width="0.9"/>
+            <rect x="78" y="173" width="8" height="22" rx="1" fill="url(#endCap)" stroke="#0d1218" stroke-width="0.9"/>
+            <!-- Conexões pneumáticas push-in -->
+            <rect id="y1PosRec" x="31" y="168" width="5" height="5" rx="0.8" fill="#ff1744" stroke="#3b0710" stroke-width="0.6"/>
+            <rect id="y1PosAv" x="72" y="168" width="5" height="5" rx="0.8" fill="#1e2d3b" stroke="#083047" stroke-width="0.6"/>
+            <!-- Indicador LED da válvula solenoide -->
+            <circle id="y1Led" cx="28" cy="184" r="2.3" fill="#2c3a47" stroke="#0e141b" stroke-width="0.7"/>
+            <!-- Haste cromada fina -->
+            <rect id="y1Haste" x="86" y="181" width="16" height="6" fill="url(#rodV)" stroke="#3e4c5c" stroke-width="0.7"/>
+            <!-- Sapata empurradora fina -->
+            <rect id="y1Sapata" x="102" y="174" width="7" height="20" rx="1" fill="#526171" stroke="#1b242e" stroke-width="0.9"/>
+          </g>
+
+          <!-- ATUADORES Y2: Duplo Cilindro Pneumático Compacto (centrado no 3º lançante da tela NR-12) -->
+          <g id="svgY2">
+            <!-- Suporte discreto Y2A -->
+            <g id="supY2A" opacity="0.92">
+              <rect x="334" y="195" width="4" height="14" fill="#4e5d6c" stroke="#1c252e" stroke-width="0.6"/>
+              <rect x="351" y="195" width="4" height="14" fill="#4e5d6c" stroke="#1c252e" stroke-width="0.6"/>
+              <rect x="331" y="206" width="27" height="3.5" fill="#637487" stroke="#1b242e" stroke-width="0.6"/>
+              <circle cx="336" cy="200" r="1" fill="#b0bec5"/>
+              <circle cx="353" cy="200" r="1" fill="#b0bec5"/>
+            </g>
+            <!-- Suporte discreto Y2B -->
+            <g id="supY2B" opacity="0.92">
+              <rect x="443" y="195" width="4" height="14" fill="#4e5d6c" stroke="#1c252e" stroke-width="0.6"/>
+              <rect x="460" y="195" width="4" height="14" fill="#4e5d6c" stroke="#1c252e" stroke-width="0.6"/>
+              <rect x="440" y="206" width="27" height="3.5" fill="#637487" stroke="#1b242e" stroke-width="0.6"/>
+              <circle cx="445" cy="200" r="1" fill="#b0bec5"/>
+              <circle cx="462" cy="200" r="1" fill="#b0bec5"/>
+            </g>
+
+            <!-- Cilindro Esquerdo (Y2A) - compacto -->
+            <rect x="329" y="149" width="30" height="12" rx="2" fill="#0d1520" stroke="#36485c" stroke-width="1"/>
+            <text x="344" y="158" text-anchor="middle" fill="#dce8f5" font-family="monospace" font-size="8" font-weight="bold" id="lblY2a">Y2</text>
+            <rect id="y2CamisaA" x="331" y="177" width="27" height="16" rx="1" fill="url(#aluV)" stroke="#232f3d" stroke-width="1"/>
+            <line x1="331" y1="180" x2="358" y2="180" stroke="#3b4856" stroke-width="0.9"/>
+            <line x1="331" y1="190" x2="358" y2="190" stroke="#3b4856" stroke-width="0.9"/>
+            <rect x="327" y="175" width="6" height="20" rx="1" fill="url(#endCap)"/>
+            <rect x="356" y="175" width="6" height="20" rx="1" fill="url(#endCap)"/>
+            <rect id="y2aPosRec" x="334" y="170" width="3.5" height="5" fill="#ff1744"/>
+            <rect id="y2aPosAv" x="351" y="170" width="3.5" height="5" fill="#1e2d3b"/>
+            <circle id="y2LedA" cx="330" cy="185" r="2" fill="#2c3a47"/>
+            <rect id="y2HasteA" x="362" y="182" width="8" height="6" fill="url(#rodV)" stroke="#3e4c5c" stroke-width="0.7"/>
+            <rect id="y2SapataA" x="367" y="176" width="5" height="18" rx="1" fill="#526171" stroke="#1b242e" stroke-width="0.9"/>
+
+            <!-- Cilindro Direito (Y2B) - compacto -->
+            <rect x="439" y="149" width="30" height="12" rx="2" fill="#0d1520" stroke="#36485c" stroke-width="1"/>
+            <text x="454" y="158" text-anchor="middle" fill="#dce8f5" font-family="monospace" font-size="8" font-weight="bold" id="lblY2b">Y2</text>
+            <rect id="y2CamisaB" x="440" y="177" width="27" height="16" rx="1" fill="url(#aluV)" stroke="#232f3d" stroke-width="1"/>
+            <line x1="440" y1="180" x2="467" y2="180" stroke="#3b4856" stroke-width="0.9"/>
+            <line x1="440" y1="190" x2="467" y2="190" stroke="#3b4856" stroke-width="0.9"/>
+            <rect x="436" y="175" width="6" height="20" rx="1" fill="url(#endCap)"/>
+            <rect x="465" y="175" width="6" height="20" rx="1" fill="url(#endCap)"/>
+            <rect id="y2bPosAv" x="443" y="170" width="3.5" height="5" fill="#1e2d3b"/>
+            <rect id="y2bPosRec" x="460" y="170" width="3.5" height="5" fill="#ff1744"/>
+            <circle id="y2LedB" cx="468" cy="185" r="2" fill="#2c3a47"/>
+            <rect id="y2HasteB" x="428" y="182" width="8" height="6" fill="url(#rodV)" stroke="#3e4c5c" stroke-width="0.7"/>
+            <rect id="y2SapataB" x="426" y="176" width="5" height="18" rx="1" fill="#526171" stroke="#1b242e" stroke-width="0.9"/>
+          </g>
+
+          <!-- ATUADOR Y3: Prensa Pneumática Vertical com Colunas-Guia e Cabeçote Térmico -->
+          <g id="svgY3">
+            <!-- Base de fixação no pórtico -->
+            <rect x="366" y="40" width="66" height="6" fill="#3a4654" stroke="#1b242e" stroke-width="0.8"/>
+            <!-- Tag industrial -->
+            <rect x="322" y="54" width="44" height="14" rx="2" fill="#0d1520" stroke="#36485c" stroke-width="1"/>
+            <text x="344" y="64" text-anchor="middle" fill="#dce8f5" font-family="monospace" font-size="9" font-weight="bold" id="lblY3">Y3</text>
+            <!-- Camisa do cilindro vertical -->
+            <rect id="y3Camisa" x="379" y="48" width="40" height="44" rx="1" fill="url(#aluH)" stroke="#232f3d" stroke-width="1"/>
+            <line x1="384" y1="48" x2="384" y2="92" stroke="#36424f" stroke-width="1.3"/>
+            <line x1="414" y1="48" x2="414" y2="92" stroke="#36424f" stroke-width="1.3"/>
+            <!-- Cabeçotes superior e inferior -->
+            <rect x="376" y="45" width="46" height="8" rx="1" fill="url(#endCap)"/>
+            <rect x="376" y="88" width="46" height="8" rx="1" fill="url(#endCap)"/>
+            <!-- Conexões pneumáticas -->
+            <rect id="y3PosRec" x="422" y="52" width="6" height="6" fill="#ff1744"/>
+            <rect id="y3PosAv" x="422" y="82" width="6" height="6" fill="#1e2d3b"/>
+            <circle id="y3Led" cx="399" cy="92" r="2.8" fill="#2c3a47"/>
+            <!-- Colunas-guia laterais -->
+            <rect x="378" y="96" width="4" height="48" fill="#708090"/>
+            <rect x="416" y="96" width="4" height="48" fill="#708090"/>
+            <!-- Haste cromada central -->
+            <rect id="y3Haste" x="394" y="96" width="10" height="28" fill="url(#rodH)" stroke="#3e4c5c" stroke-width="0.8"/>
+            <!-- Ferramenta intercambiável acoplada no extremo do atuador Y3 -->
+            <g id="y3ToolGroup" transform="translate(0, 0)">
+              <!-- Opção 3 (FERR:2): Pulsador industrial (movimento de abaixar e subir) -->
+              <g id="y3ToolResistencia" visibility="hidden">
+                <rect id="y3Head" x="387" y="114" width="24" height="12" rx="2" fill="#455a64" stroke="#1c252e" stroke-width="1.1"/>
+                <rect x="392" y="126" width="14" height="10" rx="1" fill="#78909c" stroke="#263238" stroke-width="0.9"/>
+                <!-- Corpo cônico da ponteira -->
+                <polygon id="y3PonteiraTip" points="392,136 406,136 399,154" fill="#ffd600" stroke="#5c4000" stroke-width="0.9"/>
+                <circle cx="399" cy="120" r="2.2" fill="#ffd600"/>
+              </g>
+
+              <!-- Opção 1 (FERR:0): Furadeira (mandril + broca helicoidal animada) -->
+              <g id="y3ToolFuradeira">
+                <rect id="y3DrillBody" x="387" y="114" width="24" height="14" rx="2" fill="#37474f" stroke="#182026" stroke-width="1.1"/>
+                <rect x="390" y="118" width="18" height="3" fill="#00e5ff" opacity="0.6"/>
+                <!-- Mandril cônico com ranhuras giratórias -->
+                <polygon points="391,128 407,128 403,136 395,136" fill="#78909c" stroke="#263238" stroke-width="0.9"/>
+                <line id="y3ChuckMark" x1="394" y1="130" x2="404" y2="130" stroke="#263238" stroke-width="1.3" stroke-dasharray="3,2"/>
+                <!-- Broca -->
+                <polygon id="y3DrillBit" points="396.5,136 401.5,136 399,153" fill="#cfd8dc" stroke="#37474f" stroke-width="0.8"/>
+                <line id="y3DrillFlute1" x1="396.7" y1="139" x2="401.3" y2="141" stroke="#37474f" stroke-width="1"/>
+                <line id="y3DrillFlute2" x1="397.1" y1="143" x2="400.9" y2="145" stroke="#37474f" stroke-width="1"/>
+                <line id="y3DrillFlute3" x1="397.6" y1="147" x2="400.4" y2="149" stroke="#37474f" stroke-width="1"/>
+                <!-- Efeito visual de rotação da broca quando Y3 acionado -->
+                <g id="y3DrillSpinFx" visibility="hidden">
+                  <ellipse cx="399" cy="144" rx="6.5" ry="2.2" fill="none" stroke="#00e5ff" stroke-width="1.2" stroke-dasharray="5,3"/>
+                  <ellipse cx="399" cy="152" rx="4.5" ry="1.6" fill="none" stroke="#80d8ff" stroke-width="1.1" stroke-dasharray="4,2"/>
+                </g>
+              </g>
+
+              <!-- Opção 2 (FERR:1): Lixadeira orbital (cabeçote + base abrasiva animada) -->
+              <g id="y3ToolLixadeira" visibility="hidden">
+                <rect x="389" y="114" width="20" height="10" rx="1.5" fill="#455a64" stroke="#1c252e" stroke-width="1"/>
+                <rect id="y3SandHead" x="373" y="124" width="52" height="10" rx="2" fill="#37474f" stroke="#1c252e" stroke-width="1.1"/>
+                <!-- Base abrasiva móvel -->
+                <g id="y3SandPadGrp">
+                  <rect id="y3SandPad" x="371" y="134" width="56" height="5" rx="1" fill="#d97706" stroke="#5c2f00" stroke-width="0.9"/>
+                  <line id="y3SandBelt" x1="373" y1="136.5" x2="425" y2="136.5" stroke="#ffd54f" stroke-width="1.8" stroke-dasharray="4,4"/>
+                </g>
+                <!-- Efeito visual de rotação / partículas quando Y3 acionado -->
+                <g id="y3SandSpinFx" visibility="hidden">
+                  <line x1="376" y1="140" x2="372" y2="145" stroke="#ffd54f" stroke-width="1.2" stroke-dasharray="2,2"/>
+                  <line x1="388" y1="140" x2="386" y2="145" stroke="#ffab40" stroke-width="1.2" stroke-dasharray="2,2"/>
+                  <line x1="399" y1="140" x2="399" y2="146" stroke="#ffd54f" stroke-width="1.2" stroke-dasharray="2,2"/>
+                  <line x1="410" y1="140" x2="412" y2="145" stroke="#ffab40" stroke-width="1.2" stroke-dasharray="2,2"/>
+                  <line x1="422" y1="140" x2="426" y2="145" stroke="#ffd54f" stroke-width="1.2" stroke-dasharray="2,2"/>
+                </g>
+              </g>
+            </g>
+          </g>
+
+          <!-- SENSOR FOTOELÉTRICO SS1 (Menor, fixado embaixo da esteira, centrado com Y3 x=399) -->
+          <g id="svgSS1" class="sensor-click" title="Clique ou segure para acionar SS1"
+             onpointerdown="iniciarPulso('SIM_SS1', event)" onpointerup="pararPulso()" onpointerleave="pararPulso()" onpointercancel="pararPulso()">
+            <!-- Área de clique ampliada e invisível -->
+            <rect class="hit-area" x="373" y="212" width="52" height="84" />
+            <!-- Feixe óptico apontando para cima (atravessa a esteira até a zona de Y3) -->
+            <line id="ss1Feixe" x1="399" y1="248" x2="399" y2="210" stroke="#5a1420" stroke-width="2" stroke-dasharray="4,3"/>
+            <!-- Suporte discreto fixado sob a longarina da esteira (cantoneira L + parafusos) -->
+            <g opacity="0.92">
+              <rect x="389" y="236" width="4" height="26" fill="#4e5d6c" stroke="#1c252e" stroke-width="0.6"/>
+              <rect x="389" y="259" width="12" height="3.5" fill="#5d6e7f" stroke="#1c252e" stroke-width="0.6"/>
+              <rect x="387" y="243" width="24" height="3.5" fill="#637487" stroke="#1b242e" stroke-width="0.6"/>
+              <circle cx="391" cy="239" r="1.1" fill="#b0bec5"/>
+              <circle cx="391" cy="245" r="1.1" fill="#b0bec5"/>
+            </g>
+            <!-- Lente emissora / receptora voltada para cima -->
+            <rect id="ss1Lente" x="394" y="247" width="10" height="4" rx="1" fill="#00b0ff"/>
+            <rect x="392" y="251" width="14" height="4" rx="1" fill="#455566"/>
+            <!-- Corpo compacto do sensor fotoelétrico -->
+            <rect class="sensor-box" x="390" y="255" width="18" height="22" rx="2.5" fill="url(#sensorBody)" stroke="#8fa3b8" stroke-width="1.2"/>
+            <!-- Trimpot e LED de status -->
+            <circle cx="395" cy="264" r="1.6" fill="#546e7a"/>
+            <circle id="ss1Led" cx="403" cy="264" r="2.8" fill="#2d3a46" stroke="#b0bec5" stroke-width="0.7"/>
+            <!-- Conector M12 inferior -->
+            <rect x="395" y="277" width="8" height="5" rx="1" fill="#7c8b99"/>
+            <!-- Tag SCADA -->
+            <rect x="383" y="284" width="32" height="12" rx="2" fill="#0b1520" stroke="#00e5ff" stroke-width="0.8"/>
+            <text x="399" y="293" text-anchor="middle" fill="#00e5ff" font-family="monospace" font-size="8" font-weight="bold">SS1</text>
+          </g>
+
+          <!-- MÓDULO DE IMPRESSÃO DE CÓDIGO DE BARRA (compacto, metade do tamanho, montado junto à esteira em x=532) -->
+          <g id="svgBarcodePrinter">
+            <!-- Suporte compacto fixado na lateral da esteira -->
+            <rect x="528" y="209" width="8" height="6" fill="#3a4654" stroke="#1b242e" stroke-width="0.7"/>
+            <!-- Corpo da impressora industrial (34x21 — metade do tamanho anterior 68x42) -->
+            <rect x="515" y="188" width="34" height="21" rx="2" fill="#263238" stroke="#546e7a" stroke-width="1.1"/>
+            <rect x="518" y="191" width="28" height="8" rx="1" fill="#0d1520" stroke="#36485c" stroke-width="0.7"/>
+            <text x="532" y="197" text-anchor="middle" fill="#8aa0b8" font-family="monospace" font-size="4.6" font-weight="bold">CÓD. BARRA</text>
+            <!-- Fenda frontal da etiqueta -->
+            <rect x="521" y="202" width="18" height="4" rx="0.8" fill="#090e14" stroke="#455a64" stroke-width="0.7"/>
+            <!-- LED de status da impressora -->
+            <circle id="bcLed" cx="543.5" cy="204" r="2" fill="#2d3a46" stroke="#b0bec5" stroke-width="0.6"/>
+            <!-- Feixe/laser de impressão junto à peça -->
+            <line id="bcBeam" x1="518" y1="186" x2="546" y2="186" stroke="#00e676" stroke-width="1.6" stroke-dasharray="3,2" visibility="hidden"/>
+            <!-- Mini etiqueta saindo da impressora durante o acionamento -->
+            <g id="bcLabelFx" visibility="hidden">
+              <rect x="523" y="177" width="18" height="10" rx="0.8" fill="#f8fafc" stroke="#334155" stroke-width="0.6"/>
+              <rect x="525" y="179" width="1.4" height="6" fill="#0f172a"/>
+              <rect x="527.5" y="179" width="0.8" height="6" fill="#0f172a"/>
+              <rect x="529.2" y="179" width="1.6" height="6" fill="#0f172a"/>
+              <rect x="532" y="179" width="0.8" height="6" fill="#0f172a"/>
+              <rect x="533.8" y="179" width="1.4" height="6" fill="#0f172a"/>
+              <rect x="536.2" y="179" width="1" height="6" fill="#0f172a"/>
+              <rect x="538" y="179" width="1.4" height="6" fill="#0f172a"/>
+            </g>
+          </g>
+
+          <!-- SENSOR FOTOELÉTRICO SS2 (Intermediário: aciona impressão de código de barra, x=532) -->
+          <g id="svgSS2" class="sensor-click" title="Clique ou segure para acionar SS2 (Impressora Código de Barra)"
+             onpointerdown="acionarSS2Print(event)" onpointerup="liberarSS2Print()" onpointerleave="liberarSS2Print()" onpointercancel="liberarSS2Print()">
+            <rect class="hit-area" x="506" y="210" width="52" height="86" />
+            <line id="ss2Feixe" x1="532" y1="248" x2="532" y2="196" stroke="#5a1420" stroke-width="2" stroke-dasharray="4,3"/>
+            <g opacity="0.92">
+              <rect x="522" y="236" width="4" height="26" fill="#4e5d6c" stroke="#1c252e" stroke-width="0.6"/>
+              <rect x="522" y="259" width="12" height="3.5" fill="#5d6e7f" stroke="#1c252e" stroke-width="0.6"/>
+              <rect x="520" y="242" width="24" height="3.5" fill="#637487" stroke="#1b242e" stroke-width="0.6"/>
+              <circle cx="524" cy="239" r="1.1" fill="#b0bec5"/>
+              <circle cx="524" cy="244" r="1.1" fill="#b0bec5"/>
+            </g>
+            <rect id="ss2Lente" x="527" y="247" width="10" height="4" rx="1" fill="#00b0ff"/>
+            <rect x="525" y="251" width="14" height="4" rx="1" fill="#455566"/>
+            <rect class="sensor-box" x="523" y="255" width="18" height="22" rx="2.5" fill="url(#sensorBody)" stroke="#8fa3b8" stroke-width="1.2"/>
+            <circle cx="528" cy="264" r="1.6" fill="#546e7a"/>
+            <circle id="ss2Led" cx="536" cy="264" r="2.8" fill="#2d3a46" stroke="#b0bec5" stroke-width="0.7"/>
+            <rect x="528" y="277" width="8" height="5" rx="1" fill="#7c8b99"/>
+            <rect x="516" y="284" width="32" height="12" rx="2" fill="#0b1520" stroke="#00e5ff" stroke-width="0.8"/>
+            <text x="532" y="293" text-anchor="middle" fill="#00e5ff" font-family="monospace" font-size="8" font-weight="bold">SS2</text>
+          </g>
+
+          <!-- SENSOR FOTOELÉTRICO SS3 (Saída da esteira estendida, x=666) -->
+          <g id="svgSS3" class="sensor-click" title="Clique ou segure para acionar SS3"
+             onpointerdown="iniciarPulso('SIM_SS3', event)" onpointerup="pararPulso()" onpointerleave="pararPulso()" onpointercancel="pararPulso()">
+            <rect class="hit-area" x="640" y="210" width="52" height="86" />
+            <line id="ss3Feixe" x1="666" y1="248" x2="666" y2="196" stroke="#5a1420" stroke-width="2" stroke-dasharray="4,3"/>
+            <g opacity="0.92">
+              <rect x="656" y="236" width="4" height="26" fill="#4e5d6c" stroke="#1c252e" stroke-width="0.6"/>
+              <rect x="656" y="259" width="12" height="3.5" fill="#5d6e7f" stroke="#1c252e" stroke-width="0.6"/>
+              <rect x="654" y="242" width="24" height="3.5" fill="#637487" stroke="#1b242e" stroke-width="0.6"/>
+              <circle cx="658" cy="239" r="1.1" fill="#b0bec5"/>
+              <circle cx="658" cy="244" r="1.1" fill="#b0bec5"/>
+            </g>
+            <rect id="ss3Lente" x="661" y="247" width="10" height="4" rx="1" fill="#00b0ff"/>
+            <rect x="659" y="251" width="14" height="4" rx="1" fill="#455566"/>
+            <rect class="sensor-box" x="657" y="255" width="18" height="22" rx="2.5" fill="url(#sensorBody)" stroke="#8fa3b8" stroke-width="1.2"/>
+            <circle cx="662" cy="264" r="1.6" fill="#546e7a"/>
+            <circle id="ss3Led" cx="670" cy="264" r="2.8" fill="#2d3a46" stroke="#b0bec5" stroke-width="0.7"/>
+            <rect x="662" y="277" width="8" height="5" rx="1" fill="#7c8b99"/>
+            <rect x="650" y="284" width="32" height="12" rx="2" fill="#0b1520" stroke="#00e5ff" stroke-width="0.8"/>
+            <text x="666" y="293" text-anchor="middle" fill="#00e5ff" font-family="monospace" font-size="8" font-weight="bold">SS3</text>
+          </g>
+
+          <!-- Peça / Caixa em trânsito (altura reduzida em 10%: 41 px, base mantida sobre a esteira) -->
+          <g id="svgPeca" visibility="hidden">
+            <rect x="0" y="5" width="42" height="41" rx="2" fill="url(#boxGrad)" stroke="#4f2908" stroke-width="1.6"/>
+            <rect x="16" y="5" width="10" height="41" fill="#d9b38c" opacity="0.35"/>
+            <line x1="4" y1="25" x2="38" y2="25" stroke="#63350f" stroke-width="2"/>
+            <rect x="6" y="10" width="12" height="5.5" rx="1" fill="#f5ede4" opacity="0.8"/>
+            <!-- Etiqueta de código de barras (torna-se visível ao passar pela impressora em SS2) -->
+            <g id="pecaBarcode" visibility="hidden">
+              <rect x="8" y="29" width="26" height="13" rx="1" fill="#f8fafc" stroke="#334155" stroke-width="0.7"/>
+              <rect x="10.5" y="31" width="1.8" height="8.5" fill="#0f172a"/>
+              <rect x="13.5" y="31" width="0.9" height="8.5" fill="#0f172a"/>
+              <rect x="15.5" y="31" width="2.2" height="8.5" fill="#0f172a"/>
+              <rect x="18.8" y="31" width="0.9" height="8.5" fill="#0f172a"/>
+              <rect x="20.8" y="31" width="1.8" height="8.5" fill="#0f172a"/>
+              <rect x="23.8" y="31" width="1.1" height="8.5" fill="#0f172a"/>
+              <rect x="26" y="31" width="2" height="8.5" fill="#0f172a"/>
+              <rect x="29.2" y="31" width="1" height="8.5" fill="#0f172a"/>
+              <rect x="31.2" y="31" width="1.1" height="8.5" fill="#0f172a"/>
+            </g>
+          </g>
+
+          <!-- Pilha de caixas paletizadas -->
+          <g id="svgPilha"></g>
+
+          <!-- Palete de madeira industrial -->
+          <g id="svgPalete" transform="translate(706, 276)">
+            <rect x="0" y="0" width="114" height="10" rx="1" fill="url(#woodGrad)" stroke="#3d240c" stroke-width="1.2"/>
+            <rect x="6" y="10" width="18" height="14" fill="#6b421c" stroke="#3d240c" stroke-width="1"/>
+            <rect x="48" y="10" width="18" height="14" fill="#6b421c" stroke="#3d240c" stroke-width="1"/>
+            <rect x="90" y="10" width="18" height="14" fill="#6b421c" stroke="#3d240c" stroke-width="1"/>
+            <rect x="0" y="24" width="114" height="7" rx="1" fill="url(#woodGrad)" stroke="#3d240c" stroke-width="1.2"/>
+          </g>
+
+          <!-- Símbolo industrial da ferramenta acoplada ao Y3 (ao lado do bargraph de produção) -->
+          <g id="svgFerramentaBadge" transform="translate(766, -28)">
+            <rect x="0" y="0" width="64" height="64" rx="4" fill="#0d1520" stroke="#36485c" stroke-width="1.2"/>
+            <text x="32" y="12" text-anchor="middle" fill="#8aa0b8" font-family="monospace" font-size="6.8" font-weight="bold">FERR. Y3</text>
+
+            <!-- Ícone industrial: Pulsador -->
+            <g id="icoFerrResistencia" visibility="hidden">
+              <rect x="24" y="16" width="16" height="8" rx="1.5" fill="#455a64" stroke="#ffd600" stroke-width="1"/>
+              <rect x="27" y="24" width="10" height="7" rx="1" fill="#90a4ae" stroke="#263238" stroke-width="0.9"/>
+              <polygon points="27,31 37,31 32,44" fill="#ffd600" stroke="#5c4000" stroke-width="0.9"/>
+              <path d="M 18,28 L 18,39 M 15,36 L 18,39 L 21,36" fill="none" stroke="#ffd600" stroke-width="1.2" stroke-linecap="round"/>
+              <path d="M 46,39 L 46,28 M 43,31 L 46,28 L 49,31" fill="none" stroke="#ffd600" stroke-width="1.2" stroke-linecap="round"/>
+            </g>
+
+            <!-- Ícone industrial: Furadeira -->
+            <g id="icoFerrFuradeira">
+              <rect x="23" y="17" width="18" height="9" rx="1.5" fill="#455a64" stroke="#00e5ff" stroke-width="1"/>
+              <polygon points="26,26 38,26 35,32 29,32" fill="#90a4ae" stroke="#263238" stroke-width="0.9"/>
+              <polygon points="30,32 34,32 32,44" fill="#eceff1" stroke="#37474f" stroke-width="0.8"/>
+              <line x1="30.2" y1="35" x2="33.5" y2="37.5" stroke="#455a64" stroke-width="0.9"/>
+              <line x1="30.8" y1="39" x2="33" y2="41.5" stroke="#455a64" stroke-width="0.9"/>
+            </g>
+
+            <!-- Ícone industrial: Lixadeira -->
+            <g id="icoFerrLixadeira" visibility="hidden">
+              <rect x="26" y="18" width="12" height="8" rx="1" fill="#546e7a" stroke="#cfd8dc" stroke-width="0.9"/>
+              <rect x="14" y="26" width="36" height="8" rx="1.5" fill="#37474f" stroke="#ffd54f" stroke-width="1"/>
+              <rect x="13" y="34" width="38" height="4.5" rx="1" fill="#d97706" stroke="#78350f" stroke-width="0.8"/>
+              <circle cx="20" cy="42" r="1.2" fill="#ffd54f"/>
+              <circle cx="32" cy="43" r="1.2" fill="#ffd54f"/>
+              <circle cx="44" cy="42" r="1.2" fill="#ffd54f"/>
+            </g>
+
+            <text id="svgFerrNome" x="32" y="57" text-anchor="middle" fill="#00e5ff" font-family="monospace" font-size="6.8" font-weight="bold">FURADEIRA</text>
+          </g>
+
+          <!-- Bargraph horizontal compacto centrado com a viga superior do pórtico (centro x=413) -->
+          <g id="svgBargraphLote" transform="translate(263, -24)">
+            <rect x="0" y="0" width="300" height="24" rx="3" fill="#0d1520" stroke="#36485c" stroke-width="1.1"/>
+            <text x="8" y="10" fill="#8aa0b8" font-family="monospace" font-size="6.5" font-weight="bold">LOTE</text>
+            <text id="svgBgPct" x="8" y="20" fill="#00e5ff" font-family="monospace" font-size="9.5" font-weight="bold">0%</text>
+            <!-- Trilha horizontal fina (largura total = 196px) -->
+            <rect x="44" y="8" width="196" height="8" rx="2" fill="#17222e" stroke="#2c3e50" stroke-width="0.9"/>
+            <!-- Barra de preenchimento dinâmica -->
+            <rect id="svgBgFill" x="45.5" y="9.5" width="0" height="5" rx="1.2" fill="#00e5ff"/>
+            <!-- Divisões sutis a cada 25% -->
+            <line x1="93" y1="8" x2="93" y2="16" stroke="#0d1520" stroke-width="0.9" opacity="0.7"/>
+            <line x1="142" y1="8" x2="142" y2="16" stroke="#0d1520" stroke-width="0.9" opacity="0.7"/>
+            <line x1="191" y1="8" x2="191" y2="16" stroke="#0d1520" stroke-width="0.9" opacity="0.7"/>
+            <!-- Contagem compacta à direita -->
+            <text id="svgBgSub" x="292" y="15.5" text-anchor="end" fill="#708499" font-family="monospace" font-size="8.5" font-weight="bold">0/0</text>
+            <!-- Etapa atual logo embaixo do bargraph -->
+            <rect x="28" y="27" width="244" height="16" rx="3" fill="#0d1520" stroke="#2c3e50" stroke-width="1"/>
+            <text id="svgEtapaAtual" x="150" y="38.5" text-anchor="middle" fill="#00e5ff" font-family="monospace" font-size="8.2" font-weight="bold">ETAPA: PARADA</text>
+          </g>
+
+          <!-- Alerta de palete cheio -->
+          <g id="svgAlertaPalete" visibility="hidden" class="blink">
+            <rect x="704" y="118" width="118" height="26" rx="3" fill="#420812" stroke="#ff1744" stroke-width="1.5"/>
+            <text x="763" y="135" text-anchor="middle" fill="#ff6b81" font-family="monospace" font-size="11" font-weight="bold">RETIRAR PALETE</text>
+          </g>
+
+          <!-- Tela de proteção laranja em frente à máquina (NR-12) com abertura livre no painel elétrico -->
+          <g id="svgTelaNR12" pointer-events="none">
+            <mask id="nr12PanelCutout">
+              <rect x="0" y="0" width="840" height="360" fill="white"/>
+              <rect x="179" y="242" width="120" height="68" rx="2" fill="black"/>
+            </mask>
+            <!-- Tela aramada semitransparente com recorte para abertura do painel elétrico -->
+            <rect x="8" y="34" width="684" height="274" rx="3" fill="url(#nr12Mesh)" opacity="0.85" mask="url(#nr12PanelCutout)"/>
+            <!-- Moldura tubular laranja NR-12 com vão livre na área do painel -->
+            <path d="M 179,308 L 8,308 L 8,34 L 692,34 L 692,308 L 299,308" fill="none" stroke="#ff6d00" stroke-width="3" opacity="0.88"/>
+            <!-- Contorno da abertura do painel elétrico na grade -->
+            <path d="M 179,308 L 179,242 L 299,242 L 299,308" fill="none" stroke="#ff6d00" stroke-width="2" opacity="0.88"/>
+            <!-- Montantes verticais da grade modular (3º lançante 316..482 centrado em Y2/Y3/SS1 x=399) -->
+            <line x1="162" y1="34" x2="162" y2="308" stroke="#ff6d00" stroke-width="2" opacity="0.72"/>
+            <line x1="316" y1="34" x2="316" y2="308" stroke="#ff6d00" stroke-width="2" opacity="0.72"/>
+            <line x1="482" y1="34" x2="482" y2="308" stroke="#ff6d00" stroke-width="2" opacity="0.72"/>
+            <!-- Travessa horizontal discreta -->
+            <line x1="8" y1="138" x2="692" y2="138" stroke="#ff6d00" stroke-width="1.2" opacity="0.45"/>
+            <!-- Plaqueta NR-12 no extremo superior direito da grade -->
+            <g transform="translate(648, 38)">
+              <rect x="0" y="0" width="40" height="16" rx="2" fill="#1a1208" stroke="#ff6d00" stroke-width="1.2" opacity="0.95"/>
+              <text x="20" y="11" text-anchor="middle" fill="#ff9100" font-family="monospace" font-size="8" font-weight="bold">NR-12</text>
+            </g>
+          </g>
+
+          <!-- Rodapé técnico interno -->
+          <text x="425" y="330" text-anchor="middle" fill="#708499" font-family="monospace" font-size="9.5">
+            SIMULAÇÃO LOCAL: CLIQUE E SEGURE SOBRE OS SENSORES SS1, SS2 OU SS3 PARA ATUAR
+          </text>
+        </svg>
+
+        <div class="io-strip">
+          <div id="ioY1" class="io-item">Y1: OFF</div>
+          <div id="ioY2" class="io-item">Y2: OFF</div>
+          <div id="ioY3" class="io-item">Y3: OFF</div>
+          <div id="ioS1" class="io-item">SS1: 0</div>
+          <div id="ioS2" class="io-item">SS2: 0</div>
+          <div id="ioS3" class="io-item">SS3: 0</div>
+          <div id="ioInv" class="io-item">INV: 0</div>
+        </div>
+      </div>
+
+      <div class="ctrl-card">
+        <div class="ctrl-title">Comandos linha de manufatura/paletização</div>
+        <div class="ctrl-body">
+          <div class="ind-panel">
+            <div class="ind-unit">
+              <span class="ind-tag">S0 • PARADA</span>
+              <div class="ind-bezel">
+                <button id="btStop" class="ind-btn ind-btn-stop active-state" onclick="sendCmd('STOP')" title="Parar Esteira">0<small>STOP</small></button>
+              </div>
+            </div>
+            <div class="ind-unit">
+              <span class="ind-tag">S1 • LIGAR H</span>
+              <div class="ind-bezel">
+                <button id="btHor" class="ind-btn ind-btn-hor" onclick="sendCmd('DIR_HOR')" title="Ligar Sentido Horário">I<small>HOR &#8635;</small></button>
+              </div>
+            </div>
+            <div class="ind-unit">
+              <span class="ind-tag">S2 • LIGAR AH</span>
+              <div class="ind-bezel">
+                <button id="btAnti" class="ind-btn ind-btn-anti" onclick="sendCmd('DIR_ANTI')" title="Ligar Sentido Anti-Horário">I<small>AH &#8634;</small></button>
+              </div>
+            </div>
+            <div class="ind-unit">
+              <span class="ind-tag">S3 • RESET</span>
+              <div class="ind-bezel">
+                <button id="btResetInd" class="ind-btn ind-btn-reset" onclick="confirmarResetLote()" title="Resetar lote e palete">&#8634;<small>RESET</small></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="slider-grid">
+            <div class="slider-wrap">
+              <div class="slider-head">
+                <span>Vel. Esteira</span>
+                <span id="lblSliderVel" style="color: var(--cyan); font-weight:bold;">35%</span>
+              </div>
+              <div class="vctrl-row">
+                <input id="rngVel" class="v-slider" type="range" min="20" max="90" value="35"
+                  oninput="atualizarKnob('knobVel', this.value, Number(this.min), Number(this.max)); document.getElementById('lblSliderVel').textContent = this.value + '%';"
+                  onchange="sendCmd('VEL:' + this.value)" />
+                <button id="knobVel" type="button" class="knob-btn" title="Clique para girar e ajustar Vel. Esteira"
+                  onclick="girarKnobVel(5)"><span class="knob-ind"></span></button>
+              </div>
+            </div>
+            <div class="slider-wrap">
+              <div class="slider-head">
+                <span>Vel. Ferr.</span>
+                <span id="lblSliderVelFerr" style="color: #ffd600; font-weight:bold;">70%</span>
+              </div>
+              <div class="vctrl-row">
+                <input id="rngVelFerr" class="v-slider" type="range" min="10" max="100" value="70" style="accent-color: #ffd600;"
+                  oninput="setVelFerramenta(this.value, false, false)"
+                  onchange="setVelFerramenta(this.value, true, true)" />
+                <button id="knobFerr" type="button" class="knob-btn ferr" title="Clique para girar e ajustar Vel. Ferramenta"
+                  onclick="girarKnobFerr(10)"><span class="knob-ind"></span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-config" class="tab-pane">
+      <div class="config-grid">
+        <div class="field"><label>Tempo Y1 — Municiador (ms)</label><input id="cfgTy1" type="number" min="200" max="15000" step="100" value="1200" inputmode="numeric" /><small>Padrão: 1200 ms</small></div>
+        <div class="field"><label>Tempo Y2 — Fixação (ms)</label><input id="cfgTy2" type="number" min="200" max="15000" step="100" value="1000" inputmode="numeric" /><small>Padrão: 1000 ms</small></div>
+        <div class="field"><label>Tempo Y3 — Ferramenta 01 (ms)</label><input id="cfgTy3" type="number" min="200" max="15000" step="100" value="2500" inputmode="numeric" /><small>Padrão: 2500 ms</small></div>
+        <div class="field"><label>Tempo Recuo Y3 (ms)</label><input id="cfgTry3" type="number" min="200" max="15000" step="100" value="800" inputmode="numeric" /><small>Padrão: 800 ms</small></div>
+        <div class="field"><label>Delay pós-SS1 (ms)</label><input id="cfgTs1" type="number" min="100" max="15000" step="100" value="1000" inputmode="numeric" /><small>Padrão: 1000 ms</small></div>
+        <div class="field"><label>Tempo Impressora BC (ms)</label><input id="cfgTbc" type="number" min="200" max="15000" step="100" value="1100" inputmode="numeric" /><small>Padrão: 1100 ms</small></div>
+        <div class="field"><label>Transição Y1 → SS1 (ms)</label><input id="cfgTmun" type="number" min="500" max="20000" step="200" value="3000" inputmode="numeric" /><small>Padrão: 3000 ms</small></div>
+        <div class="field"><label>Transição Y3 → SS3 (ms)</label><input id="cfgTpal" type="number" min="500" max="20000" step="200" value="3000" inputmode="numeric" /><small>Padrão: 3000 ms</small></div>
+        <div class="field"><label>Velocidade Mínima (%)</label><input id="cfgVmin" type="number" min="5" max="95" step="5" value="20" inputmode="numeric" /><small>Faixa mínima inversor</small></div>
+        <div class="field"><label>Velocidade Máxima (%)</label><input id="cfgVmax" type="number" min="10" max="100" step="5" value="90" inputmode="numeric" /><small>Faixa máxima inversor</small></div>
+        <div class="field">
+          <label>Ferramenta do Atuador Y3</label>
+          <select id="cfgFerramentaY3" onchange="aplicarFerramentaY3(this.value, true, true)" style="width:100%;padding:8px 10px;background:#0d1520;color:#dce8f5;border:1px solid #36485c;border-radius:4px;font-family:inherit;font-size:13px;">
+            <option value="furadeira">Furadeira</option>
+            <option value="lixadeira">Lixadeira</option>
+            <option value="resistencia">Pulsador</option>
+          </select>
+          <small>Troca o símbolo e a ferramenta no extremo de Y3</small>
+        </div>
+        <div class="field"><label>Meta de Peças do Lote (un)</label><input id="cfgMeta" type="number" min="1" max="9999" step="1" value="10" inputmode="numeric" /><small>Dispara LED + som</small></div>
+      </div>
+      <div class="ctrl-card">
+        <div class="btn-row-2" style="max-width:520px;">
+          <button class="btn btn-hor" onclick="salvarParametros()">ENVIAR E GRAVAR NA FLASH</button>
+          <button class="btn btn-danger-outline" onclick="zerarTotalizador()">ZERAR TOTALIZADOR GERAL</button>
+        </div>
+        <div style="font-size:0.7rem; color:var(--muted);">Parâmetros gravados na memória não-volátil (NVS) do ESP32-S3.</div>
+      </div>
+    </section>
+
+    <section id="tab-log" class="tab-pane">
+      <div class="ctrl-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div class="ctrl-title" style="border:none; padding:0;">Registro de Eventos em Tempo Real</div>
+          <button class="btn btn-sec" style="min-height:32px; padding:4px 10px;" onclick="document.getElementById('logBox').innerHTML=''">LIMPAR</button>
+        </div>
+        <div id="logBox" class="log-box"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer>CHEsteira V01 • broker.hivemq.com (WSS) • esteira/weg/status &amp; esteira/weg/comando</footer>
+
+  <script>
+    const TOPIC_CMD    = "esteira/weg/comando";
+    const TOPIC_STATUS = "esteira/weg/status";
+    const BROKER_URL   = "wss://broker.hivemq.com:8884/mqtt";
+
+    let client = null;
+    let lastMsgTime = 0;
+    let prevEstado = "";
+    let prevAlerta = false;
+    let beltOffset = 0;
+    let motorAngle = 0;
+    let isGirando = false;
+    let isHorario = true;
+    let configSynced = false;
+    let prevPalete = -1;
+    let prevMagRestante = -1;
+    let stopManual = false;
+    let ss2KeepSpinUntil = 0;
+    let prevBgPct = -1;
+    let syncBeltOffset = 0;
+
+    // Movimento contínuo e suave da peça (sem travadas entre pacotes MQTT)
+    let pecaVisivel = false;
+    let pecaTargetX = 114;
+    let pecaTargetY = 166;
+    let pecaCurX = 114;
+    let pecaCurY = 166;
+    let pecaVelX = 0;        // velocidade estimada em px/s
+    let pecaTravadaY3 = false;
+    let lastPecaMsgTime = 0;
+    let lastRawPecaX = null;
+    let lastMappedX = null;
+    let currentVelPct = 35;
+    let pecaPausada = false;
+    let pecaJaExibida = false;
+    let y1Target = 0;        // 0 = recuado, 1 = avançado
+    let y1Ext = 0;           // posição animada suave de Y1
+    let cmdDirLock = null;   // evita inversão momentânea ao alternar STOP -> REV -> STOP -> HOR
+    let cmdDirLockUntil = 0;
+    let ss1Liberado = false; // Peça não passa de SS1 antes de SS1 ser acionado
+    let ss2Liberado = false; // Peça não passa de SS3 antes de SS3 ser acionado
+    let y3Ativo = false;
+    let ferrY3Tipo = "furadeira";
+    let toolSpinPhase = 0;
+    let currentVelFerrPct = 70;
+    let ss2PrintManual = false;
+    let mqttSS2BC = false;
+    let mqttBCAtivo = false;
+    let ferrLockUntil = 0;
+    let velFerrLockUntil = 0;
+    let bcPrintUntil = 0;
+    let pecaTemCodigoBarra = false;
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+
+    function confirmarResetLote() {
+      if (confirm("Confirmar reset? Isso irá esvaziar o palete, zerar o lote atual e silenciar o alarme.")) {
+        sendCmd("ESVAZIAR_PALETE");
+      }
+    }
+
+    // Acionamento dos sensores SS1, SS2 (Impressora BC) e SS3 (Saída) por clique/toque com feedback imediato
+    let pulsoTimer = null;
+
+    function iniciarPulso(cmd, ev) {
+      if (ev && ev.cancelable) ev.preventDefault();
+      garantirAudio();
+      pararPulso();
+
+      let id, led, lente, feixe;
+      if (cmd === "SIM_SS1") {
+        id = "svgSS1"; led = "ss1Led"; lente = "ss1Lente"; feixe = "ss1Feixe";
+      } else if (cmd === "SIM_SS2_BC") {
+        id = "svgSS2"; led = "ss2Led"; lente = "ss2Lente"; feixe = "ss2Feixe";
+      } else {
+        id = "svgSS3"; led = "ss3Led"; lente = "ss3Lente"; feixe = "ss3Feixe";
+      }
+
+      document.getElementById(id).classList.add("pressing");
+      document.getElementById(led).setAttribute("fill", "#ff1744");
+      document.getElementById(lente).setAttribute("fill", "#ff1744");
+      document.getElementById(feixe).setAttribute("stroke", "#ff1744");
+
+      if (cmd === "SIM_SS1") {
+        ss1Liberado = true;
+        if (pecaVisivel && Math.abs(pecaCurX - Y3_SX) < 120) {
+          pecaCurX = Y3_SX;
+          pecaTargetX = Y3_SX;
+          lastMappedX = Y3_SX;
+          pecaAnimEl.setAttribute("transform", `translate(${Y3_SX.toFixed(1)}, ${pecaCurY.toFixed(1)})`);
+        }
+      }
+      if (cmd === "SIM_SS3" || cmd === "SIM_SS2") ss2Liberado = true;
+      sendCmd(cmd);
+      pulsoTimer = setInterval(() => {
+        if (client && client.connected) client.publish(TOPIC_CMD, cmd);
+      }, 250);
+    }
+
+    function pararPulso() {
+      if (pulsoTimer) {
+        clearInterval(pulsoTimer);
+        pulsoTimer = null;
+      }
+      document.getElementById("svgSS1").classList.remove("pressing");
+      document.getElementById("svgSS2").classList.remove("pressing");
+      document.getElementById("svgSS3").classList.remove("pressing");
+    }
+
+    window.addEventListener("pointerup", pararPulso);
+    window.addEventListener("pointercancel", pararPulso);
+
+    let audioCtx = null;
+    let beepTimer = null;
+
+    function garantirAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    }
+
+    document.addEventListener("pointerdown", garantirAudio, { once: true });
+
+    function tocarBip(freq = 2000, dur = 180) {
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "square";
+      osc.frequency.value = freq;
+      gain.gain.value = 0.08;
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      setTimeout(() => osc.stop(), dur);
+    }
+
+    function atualizarSomAlerta(ativo) {
+      if (ativo) {
+        if (!beepTimer) {
+          tocarBip();
+          beepTimer = setInterval(tocarBip, 900);
+        }
+      } else if (beepTimer) {
+        clearInterval(beepTimer);
+        beepTimer = null;
+      }
+    }
+
+    setInterval(() => {
+      document.getElementById("clock").textContent = new Date().toLocaleTimeString("pt-BR");
+      const espBadge = document.getElementById("badgeEsp");
+      const age = Date.now() - lastMsgTime;
+      if (lastMsgTime > 0 && age < 3000) {
+        espBadge.className = "badge ok";
+        espBadge.innerHTML = '<span class="dot"></span>ESP32: ONLINE';
+      } else {
+        espBadge.className = "badge warn";
+        espBadge.innerHTML = '<span class="dot"></span>ESP32: OFFLINE';
+      }
+    }, 500);
+
+    // Animação fluida da correia, eixo e peça (60fps via requestAnimationFrame, sem recriar DOM)
+    const taliscasEl = document.getElementById("taliscas");
+    const eixoEl = document.getElementById("motorEixo");
+    const eixo2El = document.getElementById("motorEixo2");
+    const pecaAnimEl = document.getElementById("svgPeca");
+    const syncDentesEl = document.getElementById("correiaSincDentes");
+    const y1HasteEl = document.getElementById("y1Haste");
+    const y1SapataEl = document.getElementById("y1Sapata");
+    const y3DrillSpinFxEl = document.getElementById("y3DrillSpinFx");
+    const y3ChuckMarkEl = document.getElementById("y3ChuckMark");
+    const y3FlutesEl = [
+      document.getElementById("y3DrillFlute1"),
+      document.getElementById("y3DrillFlute2"),
+      document.getElementById("y3DrillFlute3")
+    ];
+    const y3SandSpinFxEl = document.getElementById("y3SandSpinFx");
+    const y3SandPadGrpEl = document.getElementById("y3SandPadGrp");
+    const y3SandBeltEl = document.getElementById("y3SandBelt");
+
+    let taliscasInit = "";
+    for (let x = 122; x < 658; x += 32) {
+      taliscasInit += `<rect class="talis" x="${x}" y="213" width="10" height="5" rx="1" fill="#586776"/>`;
+      const xi = 780 - x;
+      if (xi >= 122 && xi <= 656) {
+        taliscasInit += `<rect class="talis" x="${xi}" y="238" width="10" height="5" rx="1" fill="#586776"/>`;
+      }
+    }
+    taliscasEl.innerHTML = taliscasInit;
+    let prevGirando = null;
+
+    // Mapeamento calibrado para esteira estendida e coordenadas da firmware v11:
+    // Início=48 | SS1/Y2/Y3=131 (x=399, sx=378) | SS2/BC=203 (x=532) | SS3=239 (x=666, sx=645)
+    const PECA_W = 42;
+    const Y3_CENTER_X = 399;
+    const Y3_SX = Y3_CENTER_X - PECA_W / 2;   // 378
+    const SS2_CENTER_X = 666;
+    const SS2_SX = SS2_CENTER_X - PECA_W / 2; // 645 (caixa centrada exatamente sobre SS3)
+
+    function mapPecaX(rawX, d) {
+      const est = (d.estado || "").toUpperCase();
+      if (d.y2 || d.y3 || /FIX|ESTAMP|MARC|PRENSA|RECUO|Y3/.test(est)) {
+        return Y3_SX;
+      }
+      // Só trava em SS3 quando o sensor SS3 estiver realmente acionado
+      const s3Ativo = !!(d.ss3 !== undefined ? d.ss3 : d.ss2);
+      if (s3Ativo) {
+        return SS2_SX;
+      }
+      const pts = [
+        [48,  125], // início da esteira após Y1 (sx=104)
+        [131, 399], // SS1 / Y3 / entre Y2A e Y2B (CELULA1_X - 9)
+        [203, 532], // SS2 / Impressora Código de Barra (POS_SS2_X - 9)
+        [239, 666], // SS3 saída da esteira estendida (POS_SS3_X - 9)
+        [252, 666]  // CAINDO_PALETE: trava sobre SS3 antes do empilhamento
+      ];
+      const x = Number(rawX) || 0;
+      let cx;
+      if (x <= pts[0][0]) {
+        cx = pts[0][1];
+      } else if (x >= pts[pts.length - 1][0]) {
+        cx = pts[pts.length - 1][1];
+      } else {
+        cx = 399;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [x0, c0] = pts[i];
+          const [x1, c1] = pts[i + 1];
+          if (x >= x0 && x <= x1) {
+            const t = (x - x0) / (x1 - x0);
+            cx = c0 + t * (c1 - c0);
+            break;
+          }
+        }
+      }
+      return Math.max(104, Math.min(SS2_SX, cx - PECA_W / 2));
+    }
+
+    let lastFrameTime = performance.now();
+    function animLoop(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+      lastFrameTime = now;
+
+      if (isGirando !== prevGirando) {
+        prevGirando = isGirando;
+        const fill = isGirando ? "#061a0e" : "#586776";
+        taliscasEl.querySelectorAll(".talis").forEach(r => r.setAttribute("fill", fill));
+      }
+
+      if (isGirando) {
+        const dir = isHorario ? 1 : -1;
+        const speedPx = 30 + (currentVelPct * 0.9);
+        beltOffset = (beltOffset + dir * speedPx * dt) % 32;
+        if (beltOffset < 0) beltOffset += 32;
+        taliscasEl.setAttribute("transform", `translate(${(beltOffset - 16).toFixed(2)}, 0)`);
+        syncBeltOffset = (syncBeltOffset - dir * speedPx * 0.7 * dt) % 7;
+        syncDentesEl.setAttribute("stroke-dashoffset", syncBeltOffset.toFixed(1));
+
+        motorAngle = (motorAngle + dir * (140 + currentVelPct * 3) * dt) % 360;
+        const rad = motorAngle * Math.PI / 180;
+        const dx = Math.cos(rad) * 11, dy = Math.sin(rad) * 11;
+        eixoEl.setAttribute("x1", (82 - dx).toFixed(1)); eixoEl.setAttribute("y1", (34 - dy).toFixed(1));
+        eixoEl.setAttribute("x2", (82 + dx).toFixed(1)); eixoEl.setAttribute("y2", (34 + dy).toFixed(1));
+        eixo2El.setAttribute("x1", (82 + dy).toFixed(1)); eixo2El.setAttribute("y1", (34 - dx).toFixed(1));
+        eixo2El.setAttribute("x2", (82 - dy).toFixed(1)); eixo2El.setAttribute("y2", (34 + dx).toFixed(1));
+      }
+
+      // Movimento suave e realista do atuador Y1 (avanço progressivo e recuo suave)
+      const y1Speed = y1Target > y1Ext ? 3.2 : 2.6;
+      if (Math.abs(y1Target - y1Ext) > 0.005) {
+        y1Ext += Math.sign(y1Target - y1Ext) * Math.min(Math.abs(y1Target - y1Ext), y1Speed * dt);
+      } else {
+        y1Ext = y1Target;
+      }
+      const hasteW = 16 + y1Ext * 36;   // 16 -> 52
+      const sapataX = 102 + y1Ext * 36; // 102 -> 138
+      y1HasteEl.setAttribute("width", hasteW.toFixed(1));
+      y1SapataEl.setAttribute("x", sapataX.toFixed(1));
+
+      if (pecaVisivel) {
+        if (pecaTravadaY3) {
+          pecaCurX = Y3_SX;
+          pecaCurY = 166;
+        } else if (!pecaPausada && isGirando) {
+          const beltSpeedPx = 30 + (currentVelPct * 0.9);
+          if (!isHorario) {
+            // Sentido anti-horário: retorna a peça suavemente a partir do ponto atual
+            pecaCurX = Math.max(104, pecaCurX - beltSpeedPx * dt);
+            pecaTargetX = pecaCurX;
+          } else {
+            // Sentido horário: NUNCA retrocede (corrige o breve recuo após STOP -> REV -> STOP -> HOR)
+            const maxGateX = !ss1Liberado ? Y3_SX : SS2_SX;
+            if (pecaVelX > 0) {
+              const dtSinceMsg = (now - lastPecaMsgTime) / 1000;
+              if (dtSinceMsg < 1.2) {
+                pecaTargetX = Math.max(pecaCurX, Math.min(maxGateX, pecaTargetX + pecaVelX * dt));
+              }
+            }
+            pecaTargetX = Math.min(maxGateX, pecaTargetX);
+            const dx = pecaTargetX - pecaCurX;
+            if (dx > 0.5) {
+              pecaCurX = Math.min(maxGateX, pecaCurX + Math.min(dx, beltSpeedPx * dt));
+            }
+          }
+          // Se Y1 estiver empurrando a peça na entrada da esteira, acopla a caixa à face da sapata
+          if (y1Ext > 0.04 && y1Target === 1 && isHorario && pecaCurX < 165) {
+            const pushX = sapataX + 7;
+            if (pushX > pecaCurX) {
+              pecaCurX = pushX;
+              pecaTargetX = Math.max(pecaTargetX, pushX);
+            }
+          }
+          const kY = 1 - Math.exp(-8 * dt);
+          pecaCurY += (pecaTargetY - pecaCurY) * kY;
+        }
+        pecaAnimEl.setAttribute("transform", `translate(${pecaCurX.toFixed(1)}, ${pecaCurY.toFixed(1)})`);
+      }
+
+      // Animação de rotação da Furadeira e Lixadeira quando o atuador Y3 está acionado
+      if (y3Ativo && ferrY3Tipo === "furadeira") {
+        toolSpinPhase += dt * (6 + currentVelFerrPct * 0.36);
+        if (y3DrillSpinFxEl) y3DrillSpinFxEl.setAttribute("visibility", "visible");
+        if (y3SandSpinFxEl) y3SandSpinFxEl.setAttribute("visibility", "hidden");
+        if (y3ChuckMarkEl) y3ChuckMarkEl.setAttribute("stroke-dashoffset", (toolSpinPhase * 2.5).toFixed(1));
+        y3FlutesEl.forEach((el, idx) => {
+          if (!el) return;
+          const off = (toolSpinPhase + idx * 1.1) % 3.3;
+          const y1 = 138 + off * 3.8;
+          const halfW = Math.max(0.6, 2.4 - (y1 - 138) * 0.12);
+          el.setAttribute("x1", (399 - halfW).toFixed(1));
+          el.setAttribute("x2", (399 + halfW).toFixed(1));
+          el.setAttribute("y1", y1.toFixed(1));
+          el.setAttribute("y2", (y1 + 2.0).toFixed(1));
+        });
+      } else if (y3Ativo && ferrY3Tipo === "lixadeira") {
+        toolSpinPhase += dt * (8 + currentVelFerrPct * 0.52);
+        if (y3SandSpinFxEl) y3SandSpinFxEl.setAttribute("visibility", "visible");
+        if (y3DrillSpinFxEl) y3DrillSpinFxEl.setAttribute("visibility", "hidden");
+        if (y3SandBeltEl) y3SandBeltEl.setAttribute("stroke-dashoffset", (toolSpinPhase * 3.2).toFixed(1));
+        if (y3SandPadGrpEl) {
+          const vibX = Math.sin(toolSpinPhase * 2.2) * 2.2;
+          y3SandPadGrpEl.setAttribute("transform", `translate(${vibX.toFixed(2)}, 0)`);
+        }
+      } else {
+        if (y3DrillSpinFxEl) y3DrillSpinFxEl.setAttribute("visibility", "hidden");
+        if (y3SandSpinFxEl) y3SandSpinFxEl.setAttribute("visibility", "hidden");
+        if (y3SandPadGrpEl) y3SandPadGrpEl.setAttribute("transform", "translate(0, 0)");
+      }
+
+      // Sensor SS2 (x=532): aciona via MQTT (ss2bc / bc) ou quando a peça passa sobre SS2
+      const pieceOverSS2 = pecaVisivel && Math.abs((pecaCurX + 21) - 532) < 26;
+      if (pieceOverSS2 || mqttSS2BC || mqttBCAtivo) {
+        if (pieceOverSS2) bcPrintUntil = now + 900;
+        if (pecaVisivel && !pecaTemCodigoBarra) {
+          pecaTemCodigoBarra = true;
+          atualizarCodigoBarraPeca(true);
+        }
+      }
+      const ss2SensorAtivo = ss2PrintManual || mqttSS2BC || pieceOverSS2 || now < bcPrintUntil;
+      const bcPrintAtivo = ss2PrintManual || mqttBCAtivo || pieceOverSS2 || now < bcPrintUntil;
+      atualizarSensorSS2Impressora(ss2SensorAtivo, bcPrintAtivo);
+      const btHorAnim = document.getElementById("btHor");
+      const btAntiAnim = document.getElementById("btAnti");
+      if (btHorAnim) btHorAnim.disabled = (isGirando && !isHorario);
+      if (btAntiAnim) btAntiAnim.disabled = (isGirando && isHorario);
+      const sParadaAnim = document.getElementById("svgSimbParada");
+      const sRevAnim = document.getElementById("svgSimbReversao");
+      if (sParadaAnim) sParadaAnim.setAttribute("visibility", !isGirando ? "visible" : "hidden");
+      if (sRevAnim) sRevAnim.setAttribute("visibility", (isGirando && !isHorario) ? "visible" : "hidden");
+
+      requestAnimationFrame(animLoop);
+    }
+    requestAnimationFrame(animLoop);
+
+    function openTab(name, btn) {
+      document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById("tab-" + name).classList.add("active");
+      btn.classList.add("active");
+    }
+
+    function addLog(tag, text) {
+      const box = document.getElementById("logBox");
+      const time = new Date().toLocaleTimeString("pt-BR");
+      const line = document.createElement("div");
+      line.className = "log-line";
+      line.innerHTML = `<span class="log-time">${time}</span><span class="log-tag ${tag}">[${tag.toUpperCase()}]</span><span>${text}</span>`;
+      box.prepend(line);
+      if (box.children.length > 120) box.lastChild.remove();
+    }
+
+    function connectMQTT() {
+      const id = "CHEsteiraWeb-" + Math.random().toString(16).substring(2, 8).toUpperCase();
+      client = mqtt.connect(BROKER_URL, { clientId: id, clean: true, reconnectPeriod: 4000 });
+
+      client.on("connect", () => {
+        const b = document.getElementById("badgeMqtt");
+        b.className = "badge ok";
+        b.innerHTML = '<span class="dot"></span>MQTT: ONLINE';
+        client.subscribe(TOPIC_STATUS);
+        addLog("sys", "Conectado ao broker MQTT (" + id + ")");
+      });
+
+      client.on("close", () => {
+        const b = document.getElementById("badgeMqtt");
+        b.className = "badge err";
+        b.innerHTML = '<span class="dot"></span>MQTT: OFFLINE';
+      });
+
+      client.on("message", (topic, payload) => {
+        if (topic !== TOPIC_STATUS) return;
+        try {
+          const d = JSON.parse(payload.toString());
+          lastMsgTime = Date.now();
+          updateUI(d);
+        } catch (e) {}
+      });
+    }
+
+    function mapearNomeEtapa(estadoBruto) {
+      const e = String(estadoBruto || "PARADA").toUpperCase();
+      if (e === "PARADA") return "PARADA";
+      if (/FIM/.test(e)) return "FIM LOTE";
+      if (/FIX|ESTAMP|MARC|PRENSA|RECUO|Y2|Y3/.test(e)) return "ATUAÇÃO FERRAMENTA 01";
+      if (/IMPRESS|BARRA|COD/.test(e)) return "IMPRESSÃO CÓDIGO DE BARRAS";
+      if (/PALET|SAIDA|SAÍDA|DESCARG|SS2|SS3|FINAL/.test(e)) return "DESLOCAMENTO P/ PALETE";
+      if (/ALIM|Y1|AVAN|TRANSP|DESLOC|ESTEIRA|SS1|RUN|LIG|HOR|ANTI/.test(e)) return "DESLOCAMENTO P/ FERRAMENTA 01";
+      return e;
+    }
+
+    function sendCmd(cmd) {
+      if (!client || !client.connected) {
+        addLog("alm", "MQTT offline — comando não enviado: " + cmd);
+        return;
+      }
+      if (cmd === "STOP") {
+        stopManual = true;
+        ss2KeepSpinUntil = 0;
+        // Mantém a peça visível e congelada no ponto exato em que parou
+        if (pecaVisivel) {
+          pecaPausada = true;
+          pecaVelX = 0;
+          pecaTargetX = pecaCurX;
+        }
+        cmdDirLock = null;
+        cmdDirLockUntil = 0;
+      } else if (cmd === "DIR_HOR") {
+        // Intertravamento: impede acionar horário se o motor estiver em anti-horário
+        if (isGirando && !isHorario) {
+          addLog("alm", "Intertravamento ativo: pare o motor (S0 STOP) antes de acionar Sentido Horário.");
+          return;
+        }
+        stopManual = false;
+        isHorario = true;
+        pecaPausada = false;
+        pecaVelX = Math.max(0, pecaVelX);
+        pecaTargetX = Math.max(pecaTargetX, pecaCurX);
+        cmdDirLock = "HOR";
+        cmdDirLockUntil = performance.now() + 900;
+      } else if (cmd === "DIR_ANTI") {
+        // Intertravamento: impede acionar anti-horário se o motor estiver em horário
+        if (isGirando && isHorario) {
+          addLog("alm", "Intertravamento ativo: pare o motor (S0 STOP) antes de acionar Sentido Anti-Horário.");
+          return;
+        }
+        stopManual = false;
+        isHorario = false;
+        pecaPausada = false;
+        pecaVelX = 0;
+        pecaTargetX = pecaCurX;
+        cmdDirLock = "ANTI";
+        cmdDirLockUntil = performance.now() + 900;
+      } else if (cmd === "ESVAZIAR_PALETE") {
+        pecaVisivel = false;
+        pecaJaExibida = false;
+        pecaPausada = false;
+        ss1Liberado = false;
+        ss2Liberado = false;
+        pecaTemCodigoBarra = false;
+        atualizarCodigoBarraPeca(false);
+        pecaVelX = 0;
+        lastMappedX = null;
+        lastRawPecaX = null;
+        const pEl = document.getElementById("svgPeca");
+        if (pEl) pEl.setAttribute("visibility", "hidden");
+      }
+      client.publish(TOPIC_CMD, cmd);
+      addLog("cmd", "Enviado: " + cmd);
+    }
+
+    function atualizarKnob(id, val, minV, maxV) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const pct = maxV > minV ? Math.max(0, Math.min(1, (Number(val) - minV) / (maxV - minV))) : 0;
+      const deg = -135 + pct * 270;
+      el.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    }
+
+    function girarKnobVel(step) {
+      const rng = document.getElementById("rngVel");
+      if (!rng) return;
+      const minV = Number(rng.min) || 20;
+      const maxV = Number(rng.max) || 90;
+      let next = Number(rng.value) + step;
+      if (next > maxV) next = minV;
+      rng.value = next;
+      const lbl = document.getElementById("lblSliderVel");
+      if (lbl) lbl.textContent = next + "%";
+      atualizarKnob("knobVel", next, minV, maxV);
+      sendCmd("VEL:" + next);
+    }
+
+    const FERR_MAPA = {
+      furadeira:   { idx: 0, y3: "y3ToolFuradeira",   ico: "icoFerrFuradeira",   nome: "FURADEIRA", cor: "#00e5ff" },
+      lixadeira:   { idx: 1, y3: "y3ToolLixadeira",   ico: "icoFerrLixadeira",   nome: "LIXADEIRA", cor: "#ffab40" },
+      resistencia: { idx: 2, y3: "y3ToolResistencia", ico: "icoFerrResistencia", nome: "PULSADOR",  cor: "#ffd600" }
+    };
+
+    function normalizarFerramentaY3(tipo) {
+      if (tipo === 0 || tipo === "0") return "furadeira";
+      if (tipo === 1 || tipo === "1") return "lixadeira";
+      if (tipo === 2 || tipo === "2") return "resistencia";
+      const s = String(tipo || "").trim().toLowerCase();
+      if (s === "furadeira" || s.includes("fur")) return "furadeira";
+      if (s === "lixadeira" || s.includes("lix")) return "lixadeira";
+      if (s === "resistencia" || s.includes("pul") || s.includes("pont")) return "resistencia";
+      return "furadeira";
+    }
+
+    function girarKnobFerr(step) {
+      const rng = document.getElementById("rngVelFerr");
+      if (!rng) return;
+      let next = Number(rng.value) + step;
+      if (next > 100) next = 10;
+      setVelFerramenta(next, true, true);
+    }
+
+    function atualizarSensorSS2Impressora(sensorAtivo, bcAtivo = sensorAtivo) {
+      const led = document.getElementById("ss2Led");
+      const lente = document.getElementById("ss2Lente");
+      const feixe = document.getElementById("ss2Feixe");
+      const bcLed = document.getElementById("bcLed");
+      const bcLbl = document.getElementById("bcLabelFx");
+      const bcBeam = document.getElementById("bcBeam");
+      if (led) {
+        led.setAttribute("fill", sensorAtivo ? "#ff1744" : "#2d3a46");
+        led.setAttribute("filter", sensorAtivo ? "url(#glowRed)" : "none");
+      }
+      if (lente) lente.setAttribute("fill", sensorAtivo ? "#ff1744" : "#00b0ff");
+      if (feixe) feixe.setAttribute("stroke", sensorAtivo ? "#ff1744" : "#5a1420");
+      if (bcLed) {
+        bcLed.setAttribute("fill", bcAtivo ? "#00e676" : "#2d3a46");
+        bcLed.setAttribute("filter", bcAtivo ? "url(#glowGreen)" : "none");
+      }
+      if (bcLbl) bcLbl.setAttribute("visibility", bcAtivo ? "visible" : "hidden");
+      if (bcBeam) bcBeam.setAttribute("visibility", bcAtivo ? "visible" : "hidden");
+      setIO("ioS2", "SS2: " + (sensorAtivo ? "1" : "0"), sensorAtivo, "on-red");
+    }
+
+    function atualizarCodigoBarraPeca(visivel) {
+      const bc = document.getElementById("pecaBarcode");
+      if (bc) bc.setAttribute("visibility", visivel ? "visible" : "hidden");
+    }
+
+    function acionarSS2Print(ev) {
+      iniciarPulso("SIM_SS2_BC", ev);
+      ss2PrintManual = true;
+      bcPrintUntil = performance.now() + 1800;
+      atualizarSensorSS2Impressora(true, true);
+      if (pecaVisivel) {
+        pecaTemCodigoBarra = true;
+        atualizarCodigoBarraPeca(true);
+      }
+      addLog("sys", "SS2 acionado: comando SIM_SS2_BC enviado e impressora BC em operação.");
+    }
+
+    function liberarSS2Print() {
+      ss2PrintManual = false;
+      pararPulso();
+    }
+
+    function setVelFerramenta(val, salvar, enviarMqtt = false) {
+      const raw = Number(val);
+      const v = Math.max(10, Math.min(100, Number.isFinite(raw) ? raw : 70));
+      currentVelFerrPct = v;
+      const lbl = document.getElementById("lblSliderVelFerr");
+      if (lbl) lbl.textContent = v + "%";
+      const rng = document.getElementById("rngVelFerr");
+      if (rng && Number(rng.value) !== v) rng.value = v;
+      atualizarKnob("knobFerr", v, 10, 100);
+      if (salvar) {
+        try { localStorage.setItem("chesteira_vel_ferr", String(v)); } catch (e) {}
+      }
+      if (enviarMqtt) {
+        velFerrLockUntil = performance.now() + 2000;
+        sendCmd("VELFERR:" + v);
+      }
+    }
+
+    (function initVelFerr() {
+      let saved = 70;
+      try {
+        const raw = localStorage.getItem("chesteira_vel_ferr");
+        if (raw) saved = Number(raw) || 70;
+      } catch (e) {}
+      setVelFerramenta(saved, false, false);
+      atualizarKnob("knobVel", 35, 20, 90);
+    })();
+
+    function aplicarFerramentaY3(tipo, salvar, enviarMqtt = false) {
+      const t = normalizarFerramentaY3(tipo);
+      ferrY3Tipo = t;
+      Object.entries(FERR_MAPA).forEach(([k, v]) => {
+        const g1 = document.getElementById(v.y3);
+        const g2 = document.getElementById(v.ico);
+        if (g1) g1.setAttribute("visibility", k === t ? "visible" : "hidden");
+        if (g2) g2.setAttribute("visibility", k === t ? "visible" : "hidden");
+      });
+      const lbl = document.getElementById("svgFerrNome");
+      if (lbl) {
+        lbl.textContent = FERR_MAPA[t].nome;
+        lbl.setAttribute("fill", FERR_MAPA[t].cor);
+      }
+      const sel = document.getElementById("cfgFerramentaY3");
+      if (sel && sel.value !== t) sel.value = t;
+      if (salvar) {
+        try { localStorage.setItem("chesteira_ferr_y3", t); } catch (e) {}
+      }
+      if (enviarMqtt) {
+        ferrLockUntil = performance.now() + 2000;
+        sendCmd("FERR:" + FERR_MAPA[t].idx);
+      }
+    }
+
+    (function initFerramentaY3() {
+      let saved = "furadeira";
+      try { saved = localStorage.getItem("chesteira_ferr_y3") || "furadeira"; } catch (e) {}
+      aplicarFerramentaY3(saved, false, false);
+    })();
+
+    function salvarParametros() {
+      const ferrSel = document.getElementById("cfgFerramentaY3");
+      const ferrKey = normalizarFerramentaY3(ferrSel ? ferrSel.value : ferrY3Tipo);
+      const ferrIdx = FERR_MAPA[ferrKey].idx;
+      const cmds = [
+        "TY1:"     + document.getElementById("cfgTy1").value,
+        "TY2:"     + document.getElementById("cfgTy2").value,
+        "TY3:"     + document.getElementById("cfgTy3").value,
+        "TRY3:"    + document.getElementById("cfgTry3").value,
+        "TS1:"     + document.getElementById("cfgTs1").value,
+        "TBC:"     + document.getElementById("cfgTbc").value,
+        "TMUN:"    + document.getElementById("cfgTmun").value,
+        "TPAL:"    + document.getElementById("cfgTpal").value,
+        "VMIN:"    + document.getElementById("cfgVmin").value,
+        "VMAX:"    + document.getElementById("cfgVmax").value,
+        "VELFERR:" + currentVelFerrPct,
+        "META:"    + document.getElementById("cfgMeta").value,
+        "FERR:"    + ferrIdx
+      ];
+      velFerrLockUntil = performance.now() + 2500;
+      ferrLockUntil = performance.now() + 2500;
+      cmds.forEach((c, i) => setTimeout(() => sendCmd(c), i * 80));
+      if (ferrSel) {
+        aplicarFerramentaY3(ferrKey, true, false);
+      }
+      addLog("sys", "Parâmetros enviados para gravação na NVS do ESP32.");
+    }
+
+    function zerarTotalizador() {
+      if (confirm("Deseja realmente zerar o TOTALIZADOR GERAL no ESP32?")) {
+        sendCmd("RESET_TOTAL");
+      }
+    }
+
+    function setIO(id, label, active, cls) {
+      const el = document.getElementById(id);
+      el.textContent = label;
+      el.className = "io-item" + (active ? " " + cls : "");
+    }
+
+    function updateUI(d) {
+      const estCheck = (d.estado || "").toUpperCase();
+      const paleteCheck = Math.max(0, Number(d.palete) || 0);
+      const s3Ativo = !!(d.ss3 !== undefined ? d.ss3 : d.ss2);
+      mqttSS2BC = !!d.ss2bc;
+      mqttBCAtivo = !!d.bc;
+      if (d.girando) {
+        stopManual = false;
+      }
+      // Mantém a esteira "girando" (verde e em movimento) quando a peça chega em SS3 e é transferida para o palete
+      if (s3Ativo || (prevPalete >= 0 && paleteCheck > prevPalete)) {
+        if (!stopManual && estCheck !== "FIM LOTE") {
+          ss2KeepSpinUntil = performance.now() + 6000;
+        }
+      }
+      const emTransicaoSS2 = !stopManual && estCheck !== "FIM LOTE" && (s3Ativo || performance.now() < ss2KeepSpinUntil);
+      const girandoVisual = !!d.girando || emTransicaoSS2;
+      isGirando = girandoVisual;
+      const mqttHorario = d.sentido === "HOR";
+      if (cmdDirLock && performance.now() < cmdDirLockUntil) {
+        if ((cmdDirLock === "HOR" && mqttHorario) || (cmdDirLock === "ANTI" && !mqttHorario)) {
+          cmdDirLock = null;
+        }
+        isHorario = (cmdDirLock ? cmdDirLock === "HOR" : mqttHorario);
+      } else {
+        cmdDirLock = null;
+        isHorario = mqttHorario;
+      }
+
+      document.getElementById("btStop").classList.toggle("active-state", !isGirando && !d.ativo);
+      document.getElementById("btHor").classList.toggle("active-state", isGirando && isHorario);
+      document.getElementById("btAnti").classList.toggle("active-state", isGirando && !isHorario);
+
+      const estEl = document.getElementById("kpiEstado");
+      if (estEl) {
+        estEl.textContent = d.estado;
+        estEl.className = "state-pill" + (d.estado === "FIM LOTE" ? " alert" : (d.ativo ? " running" : ""));
+      }
+      const svgEtapaEl = document.getElementById("svgEtapaAtual");
+      if (svgEtapaEl) {
+        let nomeEtapa = mapearNomeEtapa(d.estado);
+        if (ss2PrintManual || mqttBCAtivo || performance.now() < bcPrintUntil) {
+          nomeEtapa = "IMPRESSÃO CÓDIGO DE BARRAS";
+        }
+        svgEtapaEl.textContent = "ETAPA: " + nomeEtapa;
+        svgEtapaEl.setAttribute("fill", d.estado === "FIM LOTE" ? "#ff5252" : (d.ativo ? "#00e676" : "#00e5ff"));
+      }
+
+      if (d.estado !== prevEstado) {
+        addLog("est", `Estado: ${prevEstado || "---"} → ${d.estado}`);
+        prevEstado = d.estado;
+      }
+
+      if (d.alertaPalete && !prevAlerta) addLog("alm", "META ATINGIDA — Retire o palete!");
+      prevAlerta = !!d.alertaPalete;
+      atualizarSomAlerta(!!d.alertaPalete);
+
+      const kvEl = document.getElementById("kpiVel"); if (kvEl) kvEl.textContent = d.vel + "%";
+      const pctVel = d.vmax > d.vmin ? Math.max(0, Math.min(100, ((d.vel - d.vmin) / (d.vmax - d.vmin)) * 100)) : 0;
+      const bvEl = document.getElementById("barVel"); if (bvEl) bvEl.style.width = pctVel + "%";
+
+      const klEl = document.getElementById("kpiLote"); if (klEl) klEl.textContent = `${d.pecas} / ${d.meta}`;
+
+      // Atualiza o bargraph vertical de progresso do lote (%) no canto superior direito
+      {
+        const metaBg = Math.max(0, Number(d.meta) || 0);
+        const pecasBg = Math.max(0, Number(d.pecas) || 0);
+        const pctBg = metaBg > 0 ? Math.min(100, Math.round((pecasBg / metaBg) * 100)) : 0;
+        const barMaxW = 193;
+        const barW = (pctBg / 100) * barMaxW;
+        const bgColor = pctBg >= 100 ? "#00e676" : (pctBg >= 75 ? "#ffd600" : "#00e5ff");
+        const fillEl = document.getElementById("svgBgFill");
+        const pctEl = document.getElementById("svgBgPct");
+        const subEl = document.getElementById("svgBgSub");
+        if (fillEl) {
+          fillEl.setAttribute("width", barW.toFixed(1));
+          fillEl.setAttribute("fill", bgColor);
+        }
+        if (pctEl) {
+          pctEl.textContent = pctBg + "%";
+          pctEl.setAttribute("fill", bgColor);
+        }
+        if (subEl) {
+          subEl.textContent = `${pecasBg}/${metaBg}`;
+        }
+      }
+
+      // Atualiza contador e pilha visual do Magazine (meta - peças que já entraram)
+      const metaVal = Math.max(0, Number(d.meta) || 0);
+      const pecasVal = Math.max(0, Number(d.pecas) || 0);
+      const magRestante = Math.max(0, metaVal - pecasVal);
+      if (magRestante !== prevMagRestante) {
+        prevMagRestante = magRestante;
+        const magTxt = document.getElementById("svgMagCount");
+        if (magTxt) {
+          magTxt.textContent = String(magRestante);
+          magTxt.setAttribute("fill", magRestante === 0 ? "#ff5252" : "#00e5ff");
+        }
+        const magStack = document.getElementById("svgMagStack");
+        if (magStack) {
+          const nBoxes = magRestante === 0 ? 0 : Math.min(6, Math.ceil((magRestante / Math.max(1, metaVal)) * 6));
+          let ms = "";
+          for (let i = 0; i < nBoxes; i++) {
+            const by = 151 - i * 16;
+            ms += `<rect x="80" y="${by}" width="32" height="13" rx="1" fill="url(#boxGrad)" stroke="#5c3412" stroke-width="1"/>`;
+          }
+          magStack.innerHTML = ms;
+        }
+      }
+      const pctLote = d.meta > 0 ? Math.min(100, (d.pecas / d.meta) * 100) : 0;
+      const blEl = document.getElementById("barLote"); if (blEl) blEl.style.width = pctLote + "%";
+
+      const ktEl = document.getElementById("kpiTotal"); if (ktEl) ktEl.textContent = d.total;
+      document.getElementById("svgTotal").textContent = "TOT: " + d.total;
+
+      const fimEl = document.getElementById("kpiFim");
+      if (fimEl) {
+        if (d.ledFim) {
+          fimEl.className = "badge err blink";
+          fimEl.innerHTML = '<span class="dot"></span>FIM DE LOTE';
+        } else {
+          fimEl.className = "badge";
+          fimEl.innerHTML = '<span class="dot"></span>LOTE EM ABERTO';
+        }
+      }
+
+      const rng = document.getElementById("rngVel");
+      rng.min = d.vmin; rng.max = d.vmax;
+      if (document.activeElement !== rng) {
+        rng.value = d.vel;
+        document.getElementById("lblSliderVel").textContent = d.vel + "%";
+        atualizarKnob("knobVel", d.vel, Number(d.vmin), Number(d.vmax));
+      }
+
+      if (!configSynced && d.ty1) {
+        document.getElementById("cfgTy1").value  = d.ty1;
+        document.getElementById("cfgTy2").value  = d.ty2;
+        document.getElementById("cfgTy3").value  = d.ty3;
+        document.getElementById("cfgTry3").value = d.try3;
+        document.getElementById("cfgTs1").value  = d.ts1;
+        if (d.tbc !== undefined) document.getElementById("cfgTbc").value = d.tbc;
+        document.getElementById("cfgTmun").value = d.tmun;
+        document.getElementById("cfgTpal").value = d.tpal;
+        document.getElementById("cfgVmin").value = d.vmin;
+        document.getElementById("cfgVmax").value = d.vmax;
+        document.getElementById("cfgMeta").value = d.meta;
+        configSynced = true;
+      }
+
+      const nowSync = performance.now();
+      const rngFerrEl = document.getElementById("rngVelFerr");
+      if (d.vferr !== undefined && nowSync >= velFerrLockUntil && document.activeElement !== rngFerrEl) {
+        setVelFerramenta(d.vferr, false, false);
+      }
+      const ferrSelEl = document.getElementById("cfgFerramentaY3");
+      if (d.ferr !== undefined && nowSync >= ferrLockUntil && document.activeElement !== ferrSelEl) {
+        const ferrRemota = normalizarFerramentaY3(d.ferr);
+        if (ferrRemota !== ferrY3Tipo) {
+          aplicarFerramentaY3(ferrRemota, false, false);
+        }
+      }
+
+      // Torre Andon
+      document.getElementById("andonRed").setAttribute("fill", d.alertaPalete ? "#ff1744" : "#421018");
+      document.getElementById("andonYel").setAttribute("fill", d.operando ? "#ffd600" : "#423708");
+      document.getElementById("andonGrn").setAttribute("fill", isGirando ? "#00e676" : "#0a3822");
+
+      // Esteira e Motor (usa isGirando para permanecer verde e em movimento durante SS2 -> palete)
+      document.getElementById("correiaCorpo").setAttribute("fill", isGirando ? "url(#beltOn)" : "url(#beltOff)");
+      document.getElementById("motorCorpo").setAttribute("fill", isGirando ? (isHorario ? "url(#motorHor)" : "url(#motorAnti)") : "url(#motorStop)");
+
+      const dirEl = document.getElementById("txtSentido");
+      if (dirEl) {
+        dirEl.textContent = isGirando ? (isHorario ? "SENTIDO HORÁRIO" : "SENTIDO ANTI-HORÁRIO") : "MÁQUINA PARADA";
+        dirEl.className = "dir-badge" + (isGirando ? (isHorario ? " hor" : " anti") : "");
+      }
+      const svgDirMsgEl = document.getElementById("svgDirMsg");
+      const svgDirBoxEl = document.getElementById("svgDirBox");
+      if (svgDirMsgEl && svgDirBoxEl) {
+        if (!isGirando) {
+          svgDirMsgEl.textContent = "MÁQUINA PARADA";
+          svgDirMsgEl.setAttribute("fill", "#90a4ae");
+          svgDirBoxEl.setAttribute("fill", "#131c26");
+          svgDirBoxEl.setAttribute("stroke", "#36485c");
+        } else if (isHorario) {
+          svgDirMsgEl.textContent = "SENTIDO HORÁRIO";
+          svgDirMsgEl.setAttribute("fill", "#00e676");
+          svgDirBoxEl.setAttribute("fill", "#062115");
+          svgDirBoxEl.setAttribute("stroke", "#00a152");
+        } else {
+          svgDirMsgEl.textContent = "SENTIDO ANTI-HORÁRIO";
+          svgDirMsgEl.setAttribute("fill", "#ffab40");
+          svgDirBoxEl.setAttribute("fill", "#261700");
+          svgDirBoxEl.setAttribute("stroke", "#b26a00");
+        }
+      }
+      // Intertravamento visual nos botões S1 (Horário) e S2 (Anti-Horário)
+      const btHorEl = document.getElementById("btHor");
+      const btAntiEl = document.getElementById("btAnti");
+      if (btHorEl) btHorEl.disabled = (isGirando && !isHorario);
+      if (btAntiEl) btAntiEl.disabled = (isGirando && isHorario);
+
+      // Símbolos dinâmicos: Máquina Parada ou Reversão
+      const simbParadaEl = document.getElementById("svgSimbParada");
+      const simbRevEl = document.getElementById("svgSimbReversao");
+      if (simbParadaEl) simbParadaEl.setAttribute("visibility", !isGirando ? "visible" : "hidden");
+      if (simbRevEl) simbRevEl.setAttribute("visibility", (isGirando && !isHorario) ? "visible" : "hidden");
+      document.getElementById("svgAlertaPalete").setAttribute("visibility", d.alertaPalete ? "visible" : "hidden");
+
+      // Atuador Y1 (Cilindro ISO 15552)
+      document.getElementById("lblY1").setAttribute("fill", d.y1 ? "#00e676" : "#dce8f5");
+      document.getElementById("y1Led").setAttribute("fill", d.y1 ? "#00e676" : "#2c3a47");
+      document.getElementById("y1Led").setAttribute("filter", d.y1 ? "url(#glowGreen)" : "none");
+      y1Target = d.y1 ? 1 : 0;
+      document.getElementById("y1Sapata").setAttribute("fill", d.y1 ? "#00e676" : "#526171");
+      const y1PR = document.getElementById("y1PosRec");
+      const y1PA = document.getElementById("y1PosAv");
+      if (y1PR) y1PR.setAttribute("fill", d.y1 ? "#1e2d3b" : "#ff1744");
+      if (y1PA) y1PA.setAttribute("fill", d.y1 ? "#ff1744" : "#1e2d3b");
+
+      // Atuadores Y2 (Dupla Fixação)
+      document.getElementById("lblY2a").setAttribute("fill", d.y2 ? "#00e676" : "#dce8f5");
+      document.getElementById("lblY2b").setAttribute("fill", d.y2 ? "#00e676" : "#dce8f5");
+      document.getElementById("y2LedA").setAttribute("fill", d.y2 ? "#00e676" : "#2c3a47");
+      document.getElementById("y2LedB").setAttribute("fill", d.y2 ? "#00e676" : "#2c3a47");
+      document.getElementById("y2HasteA").setAttribute("width", d.y2 ? 14 : 6);
+      document.getElementById("y2SapataA").setAttribute("x", d.y2 ? 373 : 365);
+      document.getElementById("y2SapataA").setAttribute("fill", d.y2 ? "#00e676" : "#526171");
+      document.getElementById("y2HasteB").setAttribute("x", d.y2 ? 422 : 430);
+      document.getElementById("y2HasteB").setAttribute("width", d.y2 ? 14 : 6);
+      document.getElementById("y2SapataB").setAttribute("x", d.y2 ? 420 : 428);
+      document.getElementById("y2SapataB").setAttribute("fill", d.y2 ? "#00e676" : "#526171");
+      const y2aPR = document.getElementById("y2aPosRec");
+      const y2aPA = document.getElementById("y2aPosAv");
+      const y2bPR = document.getElementById("y2bPosRec");
+      const y2bPA = document.getElementById("y2bPosAv");
+      if (y2aPR) y2aPR.setAttribute("fill", d.y2 ? "#1e2d3b" : "#ff1744");
+      if (y2aPA) y2aPA.setAttribute("fill", d.y2 ? "#ff1744" : "#1e2d3b");
+      if (y2bPR) y2bPR.setAttribute("fill", d.y2 ? "#1e2d3b" : "#ff1744");
+      if (y2bPA) y2bPA.setAttribute("fill", d.y2 ? "#ff1744" : "#1e2d3b");
+
+      // Atuador Y3 (Prensa Vertical com ferramenta intercambiável)
+      y3Ativo = !!d.y3;
+      document.getElementById("lblY3").setAttribute("fill", d.y3 ? "#ff5252" : "#dce8f5");
+      document.getElementById("y3Led").setAttribute("fill", d.y3 ? "#ff1744" : "#2c3a47");
+      document.getElementById("y3Led").setAttribute("filter", d.y3 ? "url(#glowRed)" : "none");
+      document.getElementById("y3Haste").setAttribute("height", d.y3 ? 58 : 28);
+      const y3Grp = document.getElementById("y3ToolGroup");
+      if (y3Grp) y3Grp.setAttribute("transform", `translate(0, ${d.y3 ? 30 : 0})`);
+      const y3HeadEl = document.getElementById("y3Head");
+      if (y3HeadEl) y3HeadEl.setAttribute("fill", d.y3 ? "#37474f" : "#455a64");
+      const y3PonteiraEl = document.getElementById("y3PonteiraTip");
+      if (y3PonteiraEl) y3PonteiraEl.setAttribute("fill", d.y3 ? "#ff5252" : "#ffd600");
+      const y3PR = document.getElementById("y3PosRec");
+      const y3PA = document.getElementById("y3PosAv");
+      if (y3PR) y3PR.setAttribute("fill", d.y3 ? "#1e2d3b" : "#ff1744");
+      if (y3PA) y3PA.setAttribute("fill", d.y3 ? "#ff1744" : "#1e2d3b");
+      const y3DrillEl = document.getElementById("y3DrillBit");
+      if (y3DrillEl) y3DrillEl.setAttribute("fill", d.y3 ? "#00e5ff" : "#cfd8dc");
+      const y3SandEl = document.getElementById("y3SandPad");
+      if (y3SandEl) y3SandEl.setAttribute("fill", d.y3 ? "#ffd600" : "#d97706");
+
+      // Sensores Fotoelétricos SS1, SS2 (BC) e SS3
+      document.getElementById("ss1Led").setAttribute("fill", d.ss1 ? "#ff1744" : "#2d3a46");
+      document.getElementById("ss1Led").setAttribute("filter", d.ss1 ? "url(#glowRed)" : "none");
+      document.getElementById("ss1Lente").setAttribute("fill", d.ss1 ? "#ff1744" : "#00b0ff");
+      document.getElementById("ss1Feixe").setAttribute("stroke", d.ss1 ? "#ff1744" : "#5a1420");
+
+      document.getElementById("ss3Led").setAttribute("fill", s3Ativo ? "#ff1744" : "#2d3a46");
+      document.getElementById("ss3Led").setAttribute("filter", s3Ativo ? "url(#glowRed)" : "none");
+      document.getElementById("ss3Lente").setAttribute("fill", s3Ativo ? "#ff1744" : "#00b0ff");
+      document.getElementById("ss3Feixe").setAttribute("stroke", s3Ativo ? "#ff1744" : "#5a1420");
+
+      // Faixa de I/O
+      setIO("ioY1",  "Y1: "  + (d.y1 ? "ON" : "OFF"), d.y1, "on-green");
+      setIO("ioY2",  "Y2: "  + (d.y2 ? "ON" : "OFF"), d.y2, "on-green");
+      setIO("ioY3",  "Y3: "  + (d.y3 ? "ON" : "OFF"), d.y3, "on-red");
+      setIO("ioS1",  "SS1: " + d.ss1, d.ss1, "on-red");
+      setIO("ioS3",  "SS3: " + (s3Ativo ? 1 : 0), s3Ativo, "on-red");
+      setIO("ioInv", "INV: " + (d.girando ? "1" : "0"), d.girando, "on-cyan");
+
+      currentVelPct = Number(d.vel) || 35;
+
+      // Peça em trânsito (persiste ao desligar, centra exatamente entre Y2 e Y3 na marcação,
+      // e some da esteira assim que é transportada para o palete)
+      const pecaEl = document.getElementById("svgPeca");
+      const estUp = (d.estado || "").toUpperCase();
+      const nowMs = performance.now();
+      const paleteAtual = Math.max(0, Number(d.palete) || 0);
+      const emMarcacaoY3 = !!(d.ss1 || d.y2 || d.y3 || /FIX|ESTAMP|MARC|PRENSA|RECUO|Y3/.test(estUp));
+
+      if (d.ss1 || d.y2 || d.y3 || /FIX|ESTAMP|MARC|PRENSA|RECUO|Y3/.test(estUp)) {
+        ss1Liberado = true;
+      }
+      if (s3Ativo) {
+        ss2Liberado = true;
+      }
+
+      if (prevPalete >= 0 && paleteAtual > prevPalete) {
+        // Peça acabou de ser transportada para o palete: remove imediatamente da esteira
+        pecaVisivel = false;
+        pecaJaExibida = false;
+        pecaPausada = false;
+        pecaTravadaY3 = false;
+        ss1Liberado = false;
+        ss2Liberado = false;
+        pecaTemCodigoBarra = false;
+        atualizarCodigoBarraPeca(false);
+        pecaVelX = 0;
+        lastMappedX = null;
+        lastRawPecaX = null;
+        pecaEl.setAttribute("visibility", "hidden");
+      } else if (d.estado === "FIM LOTE") {
+        pecaVisivel = false;
+        pecaJaExibida = false;
+        pecaPausada = false;
+        pecaTravadaY3 = false;
+        ss1Liberado = false;
+        ss2Liberado = false;
+        pecaTemCodigoBarra = false;
+        atualizarCodigoBarraPeca(false);
+        pecaVelX = 0;
+        lastMappedX = null;
+        lastRawPecaX = null;
+        pecaEl.setAttribute("visibility", "hidden");
+      } else if (emMarcacaoY3) {
+        // Durante fixação / marcação (Y2/Y3): trava e centra EXATAMENTE entre Y2A (376), Y2B (422) e Y3 (399)
+        const sy = 166;
+        pecaTravadaY3 = true;
+        pecaPausada = false;
+        pecaVelX = 0;
+        pecaTargetX = Y3_SX;
+        pecaTargetY = sy;
+        pecaCurX = Y3_SX;
+        pecaCurY = sy;
+        lastMappedX = Y3_SX;
+        lastRawPecaX = d.pecaX;
+        lastPecaMsgTime = nowMs;
+        pecaVisivel = true;
+        pecaJaExibida = true;
+        pecaEl.setAttribute("visibility", "visible");
+        pecaEl.setAttribute("transform", `translate(${Y3_SX.toFixed(1)}, ${sy.toFixed(1)})`);
+      } else if (d.estado === "PARADA" && !emTransicaoSS2) {
+        // Quando desligada/parada: NÃO esconde a peça se ela já estava na esteira
+        if (pecaJaExibida) {
+          pecaPausada = true;
+          pecaTravadaY3 = false;
+          pecaVelX = 0;
+          pecaTargetX = pecaCurX;
+          pecaTargetY = pecaCurY;
+          pecaVisivel = true;
+          pecaEl.setAttribute("visibility", "visible");
+          pecaEl.setAttribute("transform", `translate(${pecaCurX.toFixed(1)}, ${pecaCurY.toFixed(1)})`);
+        }
+      } else {
+        const sx = mapPecaX(d.pecaX, d);
+        const sy = Math.max(120, Math.min(166, (d.pecaY - 128) * 1.5 + 166));
+        pecaTravadaY3 = false;
+
+        if (!pecaJaExibida) {
+          pecaCurX = sx;
+          pecaCurY = sy;
+          pecaVelX = 0;
+          lastRawPecaX = d.pecaX;
+          lastMappedX = sx;
+          lastPecaMsgTime = nowMs;
+          pecaEl.setAttribute("transform", `translate(${sx.toFixed(1)}, ${sy.toFixed(1)})`);
+        } else if (pecaPausada) {
+          pecaPausada = false;
+          pecaVelX = 0;
+          lastMappedX = pecaCurX;
+          lastRawPecaX = d.pecaX;
+          lastPecaMsgTime = nowMs;
+        } else if (!isHorario) {
+          pecaVelX = 0;
+          lastMappedX = pecaCurX;
+          lastRawPecaX = d.pecaX;
+          lastPecaMsgTime = nowMs;
+        } else if (sx < pecaCurX - 180) {
+          ss1Liberado = !!(d.ss1 || d.y2 || d.y3);
+          ss2Liberado = s3Ativo;
+          pecaTemCodigoBarra = false;
+          atualizarCodigoBarraPeca(false);
+          pecaCurX = sx;
+          pecaCurY = sy;
+          pecaVelX = 0;
+          lastRawPecaX = d.pecaX;
+          lastMappedX = sx;
+          lastPecaMsgTime = nowMs;
+          pecaEl.setAttribute("transform", `translate(${sx.toFixed(1)}, ${sy.toFixed(1)})`);
+        } else {
+          const dtMsg = (nowMs - lastPecaMsgTime) / 1000;
+          if (dtMsg > 0.08 && dtMsg < 2.0 && lastMappedX !== null) {
+            const instVel = (sx - lastMappedX) / dtMsg;
+            if (Math.abs(instVel) < 350) {
+              pecaVelX = pecaVelX === 0 ? instVel : (pecaVelX * 0.55 + instVel * 0.45);
+            }
+          }
+          lastRawPecaX = d.pecaX;
+          lastMappedX = sx;
+          lastPecaMsgTime = nowMs;
+        }
+
+        if (isHorario && !pecaPausada) {
+          const maxGateX = !ss1Liberado ? Y3_SX : SS2_SX;
+          pecaTargetX = Math.min(maxGateX, Math.max(pecaCurX, sx));
+        }
+        pecaTargetY = sy;
+        pecaVisivel = true;
+        pecaJaExibida = true;
+        pecaEl.setAttribute("visibility", "visible");
+      }
+
+      // Pilha de caixas no palete (só atualiza o DOM quando a contagem mudar)
+      const maxP = Math.min(d.palete || 0, 14);
+      if (maxP !== prevPalete) {
+        prevPalete = maxP;
+        const pilhaEl = document.getElementById("svgPilha");
+        let pilhaHtml = "";
+        for (let i = 0; i < maxP; i++) {
+          const col = i % 2;
+          const row = Math.floor(i / 2);
+          const px = col === 0 ? 714 : 766;
+          const py = 235 - row * 43;
+          pilhaHtml += `<rect x="${px}" y="${py}" width="42" height="41" rx="2" fill="url(#boxGrad)" stroke="#4f2908" stroke-width="1.4"/>`;
+          pilhaHtml += `<rect x="${px + 16}" y="${py}" width="10" height="41" fill="#d9b38c" opacity="0.35"/>`;
+          pilhaHtml += `<line x1="${px + 4}" y1="${py + 20}" x2="${px + 38}" y2="${py + 20}" stroke="#63350f" stroke-width="1.8"/>`;
+          pilhaHtml += `<rect x="${px + 6}" y="${py + 5}" width="12" height="5.5" rx="1" fill="#f5ede4" opacity="0.8"/>`;
+          pilhaHtml += `<g>`;
+          pilhaHtml += `<rect x="${px + 8}" y="${py + 24}" width="26" height="13" rx="1" fill="#f8fafc" stroke="#334155" stroke-width="0.7"/>`;
+          pilhaHtml += `<rect x="${px + 10.5}" y="${py + 26}" width="1.8" height="8.5" fill="#0f172a"/>`;
+          pilhaHtml += `<rect x="${px + 13.5}" y="${py + 26}" width="0.9" height="8.5" fill="#0f172a"/>`;
+          pilhaHtml += `<rect x="${px + 15.5}" y="${py + 26}" width="2.2" height="8.5" fill="#0f172a"/>`;
+          pilhaHtml += `<rect x="${px + 18.8}" y="${py + 26}" width="0.9" height="8.5" fill="#0f172a"/>`;
+          pilhaHtml += `<rect x="${px + 20.8}" y="${py + 26}" width="1.8" height="8.5" fill="#0f172a"/>`;
+          pilhaHtml += `<rect x="${px + 23.8}" y="${py + 26}" width="1.1" height="8.5" fill="#0f172a"/>`;
+          pilhaHtml += `<rect x="${px + 26}" y="${py + 26}" width="2" height="8.5" fill="#0f172a"/>`;
+          pilhaHtml += `<rect x="${px + 29.2}" y="${py + 26}" width="1" height="8.5" fill="#0f172a"/>`;
+          pilhaHtml += `<rect x="${px + 31.2}" y="${py + 26}" width="1.1" height="8.5" fill="#0f172a"/>`;
+          pilhaHtml += `</g>`;
+        }
+        pilhaEl.innerHTML = pilhaHtml;
+      }
+    }
+
+
+    async function alternarTelaCheia() {
+      const btn = document.getElementById("btnFullscreen");
+      try {
+        if (!document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+          if (screen.orientation && screen.orientation.lock) {
+            await screen.orientation.lock("landscape").catch(() => {});
+          }
+          if (btn) btn.textContent = "✕ SAIR";
+        } else {
+          await document.exitFullscreen();
+          if (btn) btn.textContent = "⛶ FULL";
+        }
+      } catch (_) {
+        addLog("sys", "Tela cheia indisponível neste navegador (use Adicionar à tela inicial).");
+      }
+    }
+
+    document.addEventListener("fullscreenchange", () => {
+      const btn = document.getElementById("btnFullscreen");
+      if (btn) btn.textContent = document.fullscreenElement ? "✕ SAIR" : "⛶ FULL";
+    });
+
+    connectMQTT();
+  </script>
+</body>
+</html>
