@@ -570,28 +570,55 @@
         padding-right: max(4px, env(safe-area-inset-right));
       }
 
-      .topbar {
-        padding: 3px 10px;
+      .app-header-bar {
+        display: flex;
+        align-items: center;
         gap: 6px;
-        flex-wrap: nowrap;
+        padding: 2px 8px;
+        background: linear-gradient(180deg, #151e29 0%, #0d131a 100%);
+        border-bottom: 1px solid var(--border-hi);
         flex-shrink: 0;
+        min-height: 28px;
       }
-      .brand h1 { font-size: 0.82rem; white-space: nowrap; }
+
+      .topbar {
+        display: contents;
+      }
+      .brand { order: 1; flex-shrink: 0; gap: 0; }
+      .brand h1 { font-size: 0.78rem; white-space: nowrap; }
       .brand span { display: none; }
-      .top-status { flex-wrap: nowrap; gap: 4px; }
-      .badge { font-size: 0.58rem; padding: 2px 5px; gap: 4px; }
-      .clock { font-size: 0.7rem; padding-left: 6px; white-space: nowrap; }
 
       .tabs {
-        padding: 2px 10px 0;
+        order: 2;
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 0 2px;
         gap: 3px;
-        flex-shrink: 0;
+        background: transparent;
+        border-bottom: none;
+        align-items: center;
+        justify-content: center;
+        overflow-x: auto;
       }
       .tab-btn {
-        font-size: 0.7rem;
-        padding: 4px 10px;
+        font-size: 0.62rem;
+        padding: 3px 7px;
+        border-radius: 3px;
+        border: 1px solid transparent;
+        line-height: 1.2;
       }
-      .tab-btn.active { padding-bottom: 5px; }
+      .tab-btn.active {
+        margin-bottom: 0;
+        padding-bottom: 3px;
+        border-color: var(--cyan);
+        background: #0b2430;
+      }
+
+      .top-status { order: 3; flex-wrap: nowrap; gap: 3px; flex-shrink: 0; }
+      .badge { font-size: 0.54rem; padding: 2px 4px; gap: 3px; }
+      .badge .dot { width: 5px; height: 5px; }
+      .clock { font-size: 0.64rem; padding-left: 5px; white-space: nowrap; }
+      .btn-fullscreen { font-size: 0.54rem; padding: 2px 5px; }
 
       .container {
         max-width: none;
@@ -643,8 +670,8 @@
         min-height: 0;
         width: 100%;
         height: 100%;
-        max-height: calc(100vh - 106px);
-        max-height: calc(100dvh - 106px);
+        max-height: calc(100vh - 76px);
+        max-height: calc(100dvh - 76px);
       }
 
       #tab-operacao .io-strip {
@@ -748,8 +775,8 @@
 
       /* Aba Log de Eventos */
       #tab-log .log-box {
-        height: calc(100vh - 122px);
-        height: calc(100dvh - 122px);
+        height: calc(100vh - 92px);
+        height: calc(100dvh - 92px);
         font-size: 0.66rem;
       }
     }
@@ -764,24 +791,26 @@
     <button type="button" class="btn btn-sec" onclick="this.closest('#rotateHint').classList.add('dismissed')">Usar mesmo assim</button>
   </div>
 
-  <header class="topbar">
-    <div class="brand">
-      <h1>CHEsteira V01</h1>
-      <span>SCADA / IHM Chão de Fábrica • by CH. Santos</span>
-    </div>
-    <div class="top-status">
-      <div id="badgeMqtt" class="badge err"><span class="dot"></span>MQTT: OFFLINE</div>
-      <div id="badgeEsp" class="badge warn"><span class="dot"></span>ESP32: AGUARDANDO</div>
-      <div id="clock" class="clock">--:--:--</div>
-      <button id="btnFullscreen" type="button" class="btn-fullscreen" onclick="alternarTelaCheia()" title="Tela cheia em paisagem">&#x26F6; FULL</button>
-    </div>
-  </header>
+  <div class="app-header-bar">
+    <header class="topbar">
+      <div class="brand">
+        <h1>CHEsteira V01</h1>
+        <span>SCADA / IHM Chão de Fábrica • by CH. Santos</span>
+      </div>
+      <div class="top-status">
+        <div id="badgeMqtt" class="badge err"><span class="dot"></span>MQTT: OFFLINE</div>
+        <div id="badgeEsp" class="badge warn"><span class="dot"></span>ESP32: AGUARDANDO</div>
+        <div id="clock" class="clock">--:--:--</div>
+        <button id="btnFullscreen" type="button" class="btn-fullscreen" onclick="alternarTelaCheia()" title="Tela cheia em paisagem">&#x26F6; FULL</button>
+      </div>
+    </header>
 
-  <nav class="tabs">
-    <button class="tab-btn active" onclick="openTab('operacao', this)">Sinótico &amp; Operação</button>
-    <button class="tab-btn" onclick="openTab('config', this)">Parâmetros &amp; Tempos</button>
-    <button class="tab-btn" onclick="openTab('log', this)">Log de Eventos</button>
-  </nav>
+    <nav class="tabs">
+      <button class="tab-btn active" onclick="openTab('operacao', this)">Sinótico &amp; Operação</button>
+      <button class="tab-btn" onclick="openTab('config', this)">Parâmetros &amp; Tempos</button>
+      <button class="tab-btn" onclick="openTab('log', this)">Log de Eventos</button>
+    </nav>
+  </div>
 
   <main class="container">
 
