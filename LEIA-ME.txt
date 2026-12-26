@@ -1,0 +1,46 @@
+CHEsteira V01 — IHM Mobile Paisagem (v23_v11)
+=============================================
+Aplicativo web/PWA derivado do CHEsteira_Desktop-v23_v11_final, otimizado
+para rodar em celulares na visualização paisagem (horizontal), sem rolagem
+na aba Sinótico & Operação.
+
+PRINCIPAIS AJUSTES MOBILE PAISAGEM:
+- Layout lado a lado em paisagem (celulares até 960px de largura ou 540px
+  de altura): sinótico + faixa de I/O (Y1..INV) à esquerda e painel compacto
+  com botões S0..S3 (2x2) + sliders/knobs de velocidade à direita.
+- Botão "FULL" na barra superior para tela cheia com bloqueio automático em
+  paisagem (nos navegadores compatíveis, como Chrome/Edge no Android).
+- Aviso automático de rotação quando o aparelho é aberto na vertical, com
+  opção "Usar mesmo assim".
+- Proteção contra pull-to-refresh acidental e seleção de texto ao acionar
+  sensores (SS1/SS2/SS3) e botões de comando.
+- manifest.json configurado com "display": "fullscreen" e
+  "orientation": "landscape".
+- Service Worker atualizado (chesteira-mobile-landscape-v23-v11), mantendo
+  o tráfego MQTT fora do cache.
+
+INTEGRAÇÃO MQTT (ALINHADA AO FIRMWARE ESP32 v11):
+- Broker WSS: wss://broker.hivemq.com:8884/mqtt
+- Tópicos: esteira/weg/status e esteira/weg/comando
+- SS2 (impressora de barras): lê ss2bc / bc e envia SIM_SS2_BC.
+- SS3 (sensor de saída): lê ss3 (fallback ss2) e envia SIM_SS3.
+- Ferramenta Y3 (ferr): 0=Furadeira, 1=Lixadeira, 2=Pulsador (FERR:<0|1|2>).
+- Velocidade da ferramenta (vferr): envia VELFERR:<10..100>.
+- Tempo da impressora BC (tbc): envia TBC:<ms>.
+
+COMO INSTALAR NO CELULAR (PWA):
+1. Hospede a pasta (index.html, manifest.json, sw.js, icon.svg) em um
+   endereço HTTPS (servidor local com HTTPS, GitHub Pages ou Netlify).
+   Obs.: navegadores mobile não registram Service Worker nem instalam PWA
+   via arquivo local (file://).
+2. Android (Chrome / Edge): abra a URL, toque em Menu -> "Adicionar à tela
+   inicial" ou "Instalar aplicativo". O app abrirá em tela cheia e travado
+   em paisagem.
+3. iPhone (Safari): abra a URL, toque em Compartilhar -> "Adicionar à Tela
+   de Início". Como o iOS não suporta bloqueio de orientação via web, basta
+   girar o aparelho para a horizontal.
+4. O áudio de alerta de fim de lote é destravado no primeiro toque na tela.
+
+USO OPCIONAL NO WINDOWS:
+- Os scripts Iniciar_CHEsteira_App.bat e Criar_Atalho_Area_de_Trabalho.bat
+  foram mantidos para abrir/testar o mesmo index.html no computador.
